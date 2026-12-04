@@ -1,0 +1,24 @@
+diff --git a/Android.bp b/Android.bp
+index 27f5b2c45224136b8a7bb6cb05436cc7b77e65cf..c8c113e74b9cd68d493859d3866df314b42e6bdd 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -129,6 +129,9 @@ cc_library_static {
+ cc_library_static {
+     name: "libprotobuf-lite-bundled-absl-subset-notls",
+     defaults: ["absl_notls_defaults"],
++    apex_available: [
++        "com.android.runtime",
++    ],
+     whole_static_libs: [
+         "absl_base_dynamic_annotations_notls",
+         "absl_container_btree_notls",
+@@ -309,6 +312,9 @@ cc_library_static {
+         "absl_notls_defaults",
+         "libprotobuf-cpp-lite-tlsagnostic-defaults",
+     ],
++    apex_available: [
++        "com.android.runtime",
++    ],
+     static_libs: [
+         "absl_base_dynamic_annotations_notls",
+         "absl_container_btree_notls",

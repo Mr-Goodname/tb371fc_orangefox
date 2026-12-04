@@ -1,0 +1,22 @@
+{
+  "status": "PASS_HOST_0073",
+  "size": 88641536,
+  "sha256": "c094d92ffe41b9376ab434563501a393f98de10f01d2db260f4e95b8d75118ab",
+  "ramdisk_changes": [
+    "init.recovery.qcom.rc",
+    "prop.default",
+    "sepolicy",
+    "system/bin/recovery",
+    "system/etc/fox.cfg"
+  ],
+  "policy_delta": [
+    "(allow init proc_tb371fc_touch_wake (dir (read setattr open search)))",
+    "(allow init proc_tb371fc_touch_wake (file (write getattr open)))",
+    "(allow proc_tb371fc_touch_wake self (filesystem (associate)))",
+    "(allow vendor_init proc_tb371fc_touch_wake (dir (read setattr open search)))",
+    "(allow vendor_init proc_tb371fc_touch_wake (file (read setattr map open)))",
+    "(genfscon proc \"/gesture_control\" (u object_r proc_tb371fc_touch_wake ((s0) (s0))))",
+    "(roletype object_r proc_tb371fc_touch_wake)",
+    "(type proc_tb371fc_touch_wake)"
+  ]
+}

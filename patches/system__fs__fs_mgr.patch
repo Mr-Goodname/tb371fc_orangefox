@@ -1,0 +1,26 @@
+diff --git a/libdm/dm.cpp b/libdm/dm.cpp
+index 97de2b4a61c81ade2e3e724007e91cc8fb277b89..8bd0cb10a3130cf0dc82f917b2773058fbf430b9 100644
+--- a/libdm/dm.cpp
++++ b/libdm/dm.cpp
+@@ -329,7 +329,8 @@ bool DeviceMapper::LoadTable(const std::string& name, const DmTable& table) {
+         io->flags |= DM_READONLY_FLAG;
+     }
+     if (ioctl(fd_, DM_TABLE_LOAD, io)) {
+-        PLOG(ERROR) << "DM_TABLE_LOAD failed: name=" << name << ", table=" << table.DebugString();
++        // A default-key table can contain a wrapped key in its parameters.
++        PLOG(ERROR) << "DM_TABLE_LOAD failed: name=" << name;
+         return false;
+     }
+     return true;
+diff --git a/libsnapshot/Android.bp b/libsnapshot/Android.bp
+index 5c10974c6b50fd8dd449324c5d712ee69475758f..cedc464f6a5ea889b2edaa734ef68666d14ccf09 100644
+--- a/libsnapshot/Android.bp
++++ b/libsnapshot/Android.bp
+@@ -57,6 +57,7 @@ cc_defaults {
+     ],
+     export_header_lib_headers: [
+         "libfiemap_headers",
++        "libupdate_engine_headers",
+     ],
+     export_include_dirs: ["include"],
+     proto: {

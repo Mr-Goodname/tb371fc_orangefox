@@ -1,0 +1,125 @@
+diff --git a/android_icu4c/Android.bp b/android_icu4c/Android.bp
+index 0cc0405e96936fec1cc78f47b32e8b47c81ea95a..ebd5c4c0b0c73826c48ae2b3655a8f9c9b6f983f 100644
+--- a/android_icu4c/Android.bp
++++ b/android_icu4c/Android.bp
+@@ -30,6 +30,7 @@ package {
+ // but not actual C / C++ source code
+ cc_library_headers {
+     name: "icu4c_extra_headers",
++    recovery_available: true,
+     host_supported: true,
+     native_bridge_supported: true,
+     export_include_dirs: ["include"],
+diff --git a/icu4c/source/Android.bp b/icu4c/source/Android.bp
+index 68514c08654199b0abd7f7af86c108d019d91659..0f1c8237295782eabd1b89db5593cf0cdf20c721 100644
+--- a/icu4c/source/Android.bp
++++ b/icu4c/source/Android.bp
+@@ -37,6 +37,7 @@ subdirs = [
+ 
+ cc_library {
+     name: "libicuuc_stubdata",
++    recovery_available: true,
+     host_supported: true,
+     native_bridge_supported: true,
+     srcs: ["stubdata/stubdata.cpp"],
+diff --git a/icu4c/source/common/Android.bp b/icu4c/source/common/Android.bp
+index b254026cb36145465a061000b22af11bd8d73856..dd3b373ffb418d2c16aae13ced557a858a4d2384 100644
+--- a/icu4c/source/common/Android.bp
++++ b/icu4c/source/common/Android.bp
+@@ -28,6 +28,7 @@ package {
+ 
+ cc_defaults {
+     name: "libicuuc_defaults",
++    recovery_available: true,
+     defaults: ["icu4c_defaults"],
+     srcs: [
+         "*.cpp",
+@@ -81,6 +82,7 @@ cc_defaults {
+ 
+ cc_library_headers {
+     name: "libicuuc_headers",
++    recovery_available: true,
+     host_supported: true,
+     native_bridge_supported: true,
+     header_libs: ["icu4c_extra_headers"],
+diff --git a/icu4c/source/i18n/Android.bp b/icu4c/source/i18n/Android.bp
+index 58861ff011bdc65014e3605d0cc929f2f44b889c..ad01f1a9f294c23aacfac61174987f36da0fac3f 100644
+--- a/icu4c/source/i18n/Android.bp
++++ b/icu4c/source/i18n/Android.bp
+@@ -29,6 +29,7 @@ package {
+ 
+ cc_defaults {
+     name: "libicui18n_defaults",
++    recovery_available: true,
+     defaults: ["icu4c_defaults"],
+     srcs: [
+         "*.cpp",
+@@ -54,6 +55,7 @@ cc_defaults {
+ 
+ cc_library_headers {
+     name: "libicui18n_headers",
++    recovery_available: true,
+     host_supported: true,
+     native_bridge_supported: true,
+     export_include_dirs: ["."],
+diff --git a/icu4c/source/stubdata/Android.bp b/icu4c/source/stubdata/Android.bp
+index 70b0c92fbac611b20a480a7964e1d54ad0f23562..f653727083225d01a452f5ae2f521bd4b71713e4 100644
+--- a/icu4c/source/stubdata/Android.bp
++++ b/icu4c/source/stubdata/Android.bp
+@@ -74,3 +74,12 @@ java_library {
+         "//external/robolectric",
+     ],
+ }
++
++// Standalone TB371FC Recovery uses the matching A17 ICU data without APEX.
++prebuilt_etc {
++    name: "tb371fc_recovery_icu_data",
++    src: "icudt78l.dat",
++    filename: "icudt78l.dat",
++    sub_dir: "icu",
++    recovery: true,
++}
+diff --git a/libandroidicu/Android.bp b/libandroidicu/Android.bp
+index 4ab0141b76bc238e6d17b24ba62f352235a5a3c0..8a16c285f0514cbf9ca51a7c903f19e86005d6c8 100644
+--- a/libandroidicu/Android.bp
++++ b/libandroidicu/Android.bp
+@@ -33,6 +33,7 @@ package {
+ 
+ cc_library_shared {
+     name: "libandroidicu",
++    recovery_available: true,
+ 
+     // All code is imported via libandroidicu_static.
+     srcs: [],
+@@ -104,6 +105,7 @@ cc_library_shared {
+ 
+ cc_library_headers {
+     name: "libandroidicu_headers",
++    recovery_available: true,
+     host_supported: true,
+     native_bridge_supported: true,
+     apex_available: [
+diff --git a/libandroidicu/static_shim/Android.bp b/libandroidicu/static_shim/Android.bp
+index a8c4fc394dfb227d9233d175f198ce19c5e4602d..5d5f4db9021819f309b674d2028a187421302789 100644
+--- a/libandroidicu/static_shim/Android.bp
++++ b/libandroidicu/static_shim/Android.bp
+@@ -24,6 +24,7 @@ package {
+ 
+ cc_library_static {
+     name: "libandroidicu_static",
++    recovery_available: true,
+     host_supported: true,
+     native_bridge_supported: true,
+     srcs: [
+diff --git a/libandroidicuinit/Android.bp b/libandroidicuinit/Android.bp
+index 4730b731c6f7270faf21da0f798c6d64c0415745..9cb21322c1d01b666bc8794ffb651d5195422b39 100644
+--- a/libandroidicuinit/Android.bp
++++ b/libandroidicuinit/Android.bp
+@@ -25,6 +25,7 @@ package {
+ 
+ cc_library_static {
+     name: "libandroidicuinit",
++    recovery_available: true,
+     host_supported: true, // for ART host testing.
+     native_bridge_supported: true,
+     srcs: ["*.cpp"],

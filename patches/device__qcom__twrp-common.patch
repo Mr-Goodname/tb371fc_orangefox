@@ -1,0 +1,41 @@
+diff --git a/Android.mk b/Android.mk
+index 2e7e9194009e253a117b6ff559456423921406c9..be20a6a8aaa1d243ef575ade614da42b270483ba 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -44,7 +44,12 @@ ifeq ($(BOARD_USES_QCOM_DECRYPTION),true)
+     LOCAL_MODULE_TAGS := optional
+     LOCAL_MODULE_CLASS := ETC
+     LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)/system/bin
+-    LOCAL_REQUIRED_MODULES := relink_binaries relink_libraries resetprop twrp_ramdisk
++    # TB371FC A17 user preserves release and SPL from Android's build properties.
++    ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++        LOCAL_REQUIRED_MODULES := relink_binaries relink_libraries twrp_ramdisk
++    else
++        LOCAL_REQUIRED_MODULES := relink_binaries relink_libraries resetprop twrp_ramdisk
++    endif
+ 
+     # Cannot send to TARGET_RECOVERY_ROOT_OUT since build system wipes init*.rc
+     # during ramdisk creation and only allows init.recovery.*.rc files to be copied
+diff --git a/crypto/system/bin/prepdecrypt.sh b/crypto/system/bin/prepdecrypt.sh
+index 93bfa57cfb0dacbe214e44bb6e6199551e2d031f..81350375226c3ce6f37c942f6580924f165c0501 100644
+--- a/crypto/system/bin/prepdecrypt.sh
++++ b/crypto/system/bin/prepdecrypt.sh
+@@ -266,6 +266,18 @@ patchlevel_orig=$(getprop ro.build.version.security_patch_orig)
+ log_print 2 "Running $SCRIPTNAME script for TWRP..."
+ check_encrypt
+ 
++# Keep the actual recovery and vendor build metadata on the A17 user candidate.
++if [ "$sdkver" = 37 ] && [ "$(getprop ro.product.device)" = TB371FC ] &&
++   [ "$(getprop ro.build.type)" = user ]; then
++    if [ "$osver" != 17 ] || [ -z "$patchlevel" ] ||
++       [ -z "$(getprop ro.vendor.build.security_patch)" ]; then
++        log_print 0 "Missing TB371FC A17 build metadata; refusing recovery property overrides."
++        exit 2
++    fi
++    SETPATCH=false
++    finish
++fi
++
+ log_print 2 "SDK version: $sdkver"
+ if [ "$sdkver" -lt 26 ]; then
+ 	DEFAULTPROP=default.prop

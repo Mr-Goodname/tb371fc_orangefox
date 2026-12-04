@@ -1,0 +1,24 @@
+diff --git a/android/Android.bp b/android/Android.bp
+index cc1818756b453698b388968b3141bef648d05ff0..e0acfd490648d6efe8a0f7aaef9e32255259acf9 100644
+--- a/android/Android.bp
++++ b/android/Android.bp
+@@ -63,6 +63,7 @@ release_package_libsqlite3_android_defaults_config {
+ 
+ cc_library_static {
+     name: "libsqlite3_android",
++    recovery_available: true,
+     defaults: ["libsqlite3_android_defaults"],
+     vendor_available: true,
+     native_bridge_supported: true,
+diff --git a/dist/Android.bp b/dist/Android.bp
+index d10c8bb44ad321c0ef2a5fe940fa248e419f94c6..4d91c3ee143d0b7e0a07c6d3a04fc155660b1aba 100644
+--- a/dist/Android.bp
++++ b/dist/Android.bp
+@@ -141,6 +141,7 @@ cc_defaults {
+ 
+ cc_library {
+     name: "libsqlite",
++    recovery_available: true,
+     defaults: [
+         "sqlite-defaults",
+         "release_package_libsqlite3_library_defaults",

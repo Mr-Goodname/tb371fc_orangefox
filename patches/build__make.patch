@@ -1,0 +1,96 @@
+diff --git a/core/Makefile b/core/Makefile
+index 89977be1e9a2dcdfa19e338602fca44ce89e25aa..0648e3df91562abeb33c64b52ba904daad291cb5 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -2646,6 +2646,21 @@ endif
+ 
+ INSTALLED_RECOVERY_BUILD_PROP_TARGET := $(TARGET_RECOVERY_ROOT_OUT)/prop.default
+ 
++ifeq ($(TB371FC_A17_FOX_STORAGE_TEST),true)
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_KEY_BEGIN_PROBE):$(TB371FC_A17_ROM_PROFILE_PROBE),TB371FC:37:user::)
++$(error TB371FC storage trial requires the normal A17 recovery entry point)
++endif
++endif
++
++ifeq ($(TB371FC_A17_KEY_BEGIN_OCTOBER),true)
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_KEY_BEGIN_PROBE),TB371FC:37:user:true)
++$(error The October diagnostic property is restricted to the TB371FC A17 begin-only probe)
++endif
++ifeq ($(TB371FC_A17_ROM_PROFILE_PROBE),true)
++$(error The October diagnostic property is incompatible with the ROM-profile probe)
++endif
++endif
++
+ $(INSTALLED_RECOVERY_BUILD_PROP_TARGET): PRIVATE_RECOVERY_UI_PROPERTIES := \
+     TARGET_RECOVERY_UI_ANIMATION_FPS:animation_fps \
+     TARGET_RECOVERY_UI_MARGIN_HEIGHT:margin_height \
+@@ -2693,6 +2708,11 @@ $(INSTALLED_RECOVERY_BUILD_PROP_TARGET): \
+ 	$(hide) cat $(INSTALLED_PRODUCT_BUILD_PROP_TARGET) >> $@
+ 	$(hide) cat $(INSTALLED_SYSTEM_EXT_BUILD_PROP_TARGET) >> $@
+ 	$(call append-recovery-ui-properties,$(PRIVATE_RECOVERY_UI_PROPERTIES),$@)
++ifneq ($(filter true,$(TB371FC_A17_KEY_BEGIN_OCTOBER) $(TB371FC_A17_FOX_STORAGE_TEST)),)
++	# One-variable test: change only the HAL-visible platform property in the
++	# Recovery ramdisk. Do not change the build SPL, boot header or vendor SPL.
++	$(hide) sed -i 's/^ro\.build\.version\.security_patch=2026-05-05$$/ro.build.version.security_patch=2026-10-01/' $@
++endif
+ 
+ $(call declare-1p-target,$(INSTALLED_RECOVERY_BUILD_PROP_TARGET),build)
+ $(call declare-license-deps,$(INSTALLED_RECOVERY_BUILD_PROP_TARGET),\
+@@ -2754,7 +2774,7 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
+ 	    $(INSTALLED_RECOVERY_BUILD_PROP_TARGET) \
+ 	    $(INSTALLED_RECOVERY_RAMDISK_BUILD_PROP_TARGET) \
+ 	    $(recovery_resource_deps) \
+-	    $(recovery_fstab)
++	    $(recovery_fstab) $(TB371FC_RECOVERY_PREPARE_DEPS)
+ 	# Making recovery image
+ 	mkdir -p $(TARGET_RECOVERY_OUT)
+ 	mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/sdcard $(TARGET_RECOVERY_ROOT_OUT)/tmp
+@@ -2787,11 +2807,33 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
+ $(recovery_ramdisk): $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP)
+ 	$(MKBOOTFS) -d $(TARGET_OUT) $(TARGET_RECOVERY_ROOT_OUT) | $(COMPRESSION_COMMAND) > $(recovery_ramdisk)
+ 
++tb371fc_recovery_version_args := $(INTERNAL_MKBOOTIMG_VERSION_ARGS)
++ifeq ($(TB371FC_A17_FOX_STORAGE_TEST),true)
++ifeq ($(BOARD_USES_RECOVERY_AS_BOOT),true)
++$(error TB371FC storage trial requires a dedicated recovery partition)
++endif
++tb371fc_recovery_version_args := --os_version $(PLATFORM_VERSION_LAST_STABLE) --os_patch_level 2024-02-01
++endif
++ifeq ($(TB371FC_A17_KEY_BEGIN_BOOT_PATCH_CONTROL),true)
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_KEY_BEGIN_PROBE):$(TB371FC_A17_KEY_BEGIN_OCTOBER):$(TB371FC_A17_KEYMINT_VERSION_PROBE),TB371FC:37:user:true:true:)
++$(error TB371FC boot-patch control requires the A17 October begin-only probe)
++endif
++ifeq ($(BOARD_USES_RECOVERY_AS_BOOT),true)
++$(error TB371FC boot-patch control requires a dedicated recovery partition)
++endif
++# 0058 matches the running system's measured TEE BOOT_PATCHLEVEL (202402).
++# Keep the working Recovery OS version. Never reproduce the rejected 0056 header.
++tb371fc_recovery_version_args := --os_version $(PLATFORM_VERSION_LAST_STABLE) --os_patch_level 2024-02-01
++endif
++ifeq ($(TB371FC_A17_KEY_BEGIN_BOOT_HEADER_CONTROL),true)
++$(error TB371FC 0056 full-header control was rejected by the device; do not rebuild)
++endif
++
+ # $(1): output file
+ # $(2): optional kernel file
+ define build-recoveryimage-target
+   $(MKBOOTIMG) $(if $(strip $(2)),--kernel $(strip $(2))) $(INTERNAL_RECOVERYIMAGE_ARGS) \
+-               $(INTERNAL_MKBOOTIMG_VERSION_ARGS) \
++               $(tb371fc_recovery_version_args) \
+                $(BOARD_RECOVERY_MKBOOTIMG_ARGS) --output $(1)
+   $(if $(filter true,$(BOARD_USES_RECOVERY_AS_BOOT)), \
+     $(call assert-max-image-size,$(1),$(call get-hash-image-max-size,$(call get-bootimage-partition-size,$(1),boot))), \
+diff --git a/core/config.mk b/core/config.mk
+index 60a99c2ed5dbc10c476f150e6a13ef58ee45f1a9..ba649a84257e44094943ef0a4ffe66ca79766cb3 100644
+--- a/core/config.mk
++++ b/core/config.mk
+@@ -432,6 +432,9 @@ $(foreach var,$(_build_broken_bool_vars), \
+   $(if $(filter-out true false,$($(var))), \
+     $(error Valid values of $(var) are "true", "false", and "". Not "$($(var))")))
+ 
++# TB371FC: source build integration; preserve the upstream readonly gate.
++include vendor/recovery/tb371fc_a17_build.mk
++
+ .KATI_READONLY := $(_build_broken_var_names)
+ 
+ # Returns true if it is a low memory device, otherwise it returns false.

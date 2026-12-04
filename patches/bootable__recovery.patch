@@ -1,0 +1,3617 @@
+diff --git a/Android.mk b/Android.mk
+index 2d7d0171f47ee9fd2a66ddd98307c2aac699b0a0..88dde3571e16b53c1abd72878e082ed372170a72 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -96,7 +96,7 @@ LOCAL_SHARED_LIBRARIES += android.hardware.boot@1.0 \
+                           android.hardware.boot@1.2 \
+                           android.hardware.health@2.0 \
+                           android.hardware.health@2.1 \
+-                          android.hardware.health-V3-ndk \
++                          android.hardware.health-V5-ndk \
+                           android.hardware.health-translate-ndk \
+                           libbinder \
+                           libbinder_ndk \
+@@ -116,14 +116,65 @@ endif
+ 
+ LOCAL_MODULE := recovery
+ 
++# Screen-only startup observability is opt-in on top of the 0039 comparison.
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++ifeq ($(TB371FC_A17_FOX_STORAGE_TEST),true)
++LOCAL_CFLAGS += -DTB371FC_A17_FOX_STORAGE_TEST
++endif
++ifeq ($(TB371FC_A17_KEY_BEGIN_PROBE),true)
++ifeq ($(TB371FC_A17_ROM_PROFILE_PROBE),true)
++$(error TB371FC ROM profile and metadata key begin probes are mutually exclusive)
++endif
++LOCAL_CFLAGS += -DTB371FC_A17_KEY_BEGIN_PROBE
++ifeq ($(TB371FC_A17_DATA_RO_PROBE),true)
++ifneq ($(TB371FC_A17_KEY_BEGIN_BOOT_PATCH_CONTROL):$(TB371FC_A17_KEY_VERIFY_FINISH):$(TB371FC_A17_KEYMINT_VERSION_PROBE),true::)
++$(error TB371FC read-only data probe requires the boot-patch control as its only probe mode)
++endif
++LOCAL_CFLAGS += -DTB371FC_A17_DATA_RO_PROBE
++ifeq ($(TB371FC_A17_DE_RO_PROBE),true)
++LOCAL_CFLAGS += -DTB371FC_A17_DE_RO_PROBE
++endif
++endif
++ifeq ($(TB371FC_A17_KEY_VERIFY_FINISH),true)
++ifneq ($(TB371FC_A17_KEY_BEGIN_BOOT_PATCH_CONTROL):$(TB371FC_A17_KEYMINT_VERSION_PROBE),true:)
++$(error TB371FC unwrap diagnostic requires the measured boot-patch control and no version probe)
++endif
++LOCAL_CFLAGS += -DTB371FC_A17_KEY_VERIFY_FINISH
++endif
++ifeq ($(TB371FC_A17_KEYMINT_VERSION_PROBE),true)
++LOCAL_CFLAGS += -DTB371FC_A17_KEYMINT_VERSION_PROBE
++endif
++endif
++ifeq ($(TB371FC_A17_ROM_PROFILE_PROBE),true)
++LOCAL_CFLAGS += -DTB371FC_A17_ROM_PROFILE_PROBE
++LOCAL_SRC_FILES += tb371fc17/rom_profile_probe.cpp
++endif
++ifeq ($(TB371FC_A17_A16_PERMISSIVE_DIAGNOSTIC):$(TB371FC_A17_VISIBLE_BOOT_PHASES),true:true)
++LOCAL_CFLAGS += -DOF_TB371FC_A17_VISIBLE_BOOT_PHASES
++ifeq ($(TB371FC_A17_METADATA_MOUNT_TRACE),true)
++LOCAL_CFLAGS += -DTB371FC_A17_METADATA_MOUNT_TRACE
++ifeq ($(TB371FC_A17_KEYSTORE_BOOT_PROBE),true)
++LOCAL_CFLAGS += -DTB371FC_A17_KEYSTORE_BOOT_PROBE
++LOCAL_SRC_FILES += tb371fc17/keystore_boot_probe.cpp
++endif
++endif
++endif
++endif
++
+ RECOVERY_API_VERSION := 3
+ RECOVERY_FSTAB_VERSION := 2
+ LOCAL_CFLAGS += -DRECOVERY_API_VERSION=$(RECOVERY_API_VERSION)
+ LOCAL_CFLAGS += -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -Wno-misleading-indentation
+ LOCAL_CLANG := true
+ 
++# fs_mgr is a separate source project on Android 17.
++ifneq ($(wildcard system/fs/fs_mgr/fs_mgr_priv.h),)
++LOCAL_C_INCLUDES += system/fs/fs_mgr
++else
++LOCAL_C_INCLUDES += system/core/fs_mgr
++endif
++
+ LOCAL_C_INCLUDES += \
+-    system/core/fs_mgr \
+     system/gsid/include \
+     system/core/libsparse \
+     external/freetype/include \
+@@ -139,7 +190,10 @@ LOCAL_C_INCLUDES += \
+     $(LOCAL_PATH)/minuitwrp/include \
+     $(LOCAL_PATH)/twinstall/include
+ 
+-LOCAL_STATIC_LIBRARIES += libfoxui libvold
++LOCAL_STATIC_LIBRARIES += libfoxui
++ifneq ($(TARGET_DEVICE),TB371FC)
++LOCAL_STATIC_LIBRARIES += libvold
++endif
+ # libvterm backs the in-UI terminal (gui/terminal.cpp).
+ LOCAL_STATIC_LIBRARIES += libvterm
+ LOCAL_SHARED_LIBRARIES += libz libc libcutils libstdc++ libtar libblkid libminuitwrp libmtdutils libtwadbbu
+@@ -365,7 +419,7 @@ ifeq ($(TW_INCLUDE_CRYPTO), true)
+     LOCAL_C_INCLUDES += external/boringssl/src/include bootable/recovery/crypto
+     TW_INCLUDE_CRYPTO_FBE := true
+     LOCAL_CFLAGS += -DTW_INCLUDE_FBE
+-    LOCAL_SHARED_LIBRARIES += android.frameworks.stats@1.0 android.hardware.authsecret@1.0 \
++    LOCAL_SHARED_LIBRARIES += android.hardware.authsecret@1.0 \
+         android.security.authorization-ndk \
+         android.hardware.oemlock@1.0 libf2fs_sparseblock \
+         libandroidicu.recovery \
+@@ -374,18 +428,23 @@ ifeq ($(TW_INCLUDE_CRYPTO), true)
+         android.hardware.gatekeeper@1.0 \
+         android.hardware.weaver@1.0 \
+         android.hardware.weaver-V2-ndk \
+-        android.frameworks.stats@1.0 \
+         android.security.maintenance-ndk \
+-        android.system.keystore2-V4-ndk \
+-        libkeyutils \
++        android.system.keystore2-V6-ndk \
+         liblog \
+         libsqlite.recovery \
+         libsysutils \
+-        libkeystoreinfo.recovery \
+         libgatekeeper_aidl
+ 
+     LOCAL_STATIC_LIBRARIES += libkeymint_support
+ 
++    ifeq ($(TARGET_DEVICE),TB371FC)
++        # Source adapters complement the native Android 17 libvold implementation.
++        LOCAL_SHARED_LIBRARIES += libtwrp_vold_crypto
++        LOCAL_SHARED_LIBRARIES += libkeystoreinfo
++        LOCAL_CFLAGS += -DOF_TB371FC_A17_METADATA_MOUNT
++        LOCAL_SRC_FILES += tb371fc17/metadata_mount.cpp
++        LOCAL_STATIC_LIBRARIES += libdm libfstab
++    endif
+     LOCAL_CFLAGS += -DTW_INCLUDE_FBE_METADATA_DECRYPT
+ 
+     ifeq ($(TARGET_HW_DISK_ENCRYPTION),true)
+@@ -404,7 +463,9 @@ ifeq ($(TW_INCLUDE_CRYPTO), true)
+             se_omapi.rc \
+             se_omapi.xml
+     endif
+-    TW_INCLUDE_LIBRESETPROP := true
++    ifneq ($(OF_TB371FC_A17_STANDARD_PROPERTIES),true)
++        TW_INCLUDE_LIBRESETPROP := true
++    endif
+ endif
+ ifeq ($(TW_USE_DMCTL), true)
+     LOCAL_CFLAGS += -DTW_USE_DMCTL
+@@ -534,6 +595,7 @@ endif
+ LOCAL_C_INCLUDES += system/vold \
+ 
+ TWRP_REQUIRED_MODULES += \
++    tb371fc_recovery_icu_data \
+     relink_libraries \
+     relink_binaries \
+     relink_vendor_hw_binaries \
+@@ -549,7 +611,6 @@ TWRP_REQUIRED_MODULES += \
+     fsck.fat \
+     fatlabel \
+     mkfs.fat \
+-    permissive.sh \
+     simg2img_twrp \
+     libbootloader_message \
+     init.recovery.hlthchrg.rc \
+@@ -564,12 +625,9 @@ TWRP_REQUIRED_MODULES += \
+     minadbd \
+     twrpbu \
+     adbd_system_api_recovery \
+-    me.twrp.twrpapp.apk \
+-    privapp-permissions-twrpapp.xml \
+     adbd_system_api_recovery \
+     libsync.recovery \
+     libandroidicu.recovery \
+-    android.hardware.health@2.1-service \
+     android.hardware.health@2.1-impl.recovery \
+     android.hardware.health@2.1-service.rc \
+     android.hardware.health@2.1.xml \
+@@ -579,6 +637,16 @@ TWRP_REQUIRED_MODULES += \
+     libadbd.recovery \
+     libadbd_services.recovery
+ 
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++TWRP_REQUIRED_MODULES += android.hardware.health@2.1-service-recovery
++else
++TWRP_REQUIRED_MODULES += android.hardware.health@2.1-service
++endif
++
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++TWRP_REQUIRED_MODULES += me.twrp.twrpapp.apk privapp-permissions-twrpapp.xml
++endif
++
+ ifneq ($(TW_EXCLUDE_TZDATA), true)
+ TWRP_REQUIRED_MODULES += \
+     tzdata_twrp
+@@ -612,25 +680,33 @@ TWRP_REQUIRED_MODULES += \
+     libresetprop
+ endif
+ 
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++TWRP_REQUIRED_MODULES += hwservicemanager.recovery servicemanager.recovery
++else
++TWRP_REQUIRED_MODULES += hwservicemanager servicemanager
++endif
++
+ TWRP_REQUIRED_MODULES += \
+-    hwservicemanager \
+     hwservicemanager.rc \
+     vndservicemanager \
+     vndservicemanager.rc \
+     plat_service_contexts \
+-    servicemanager \
+     servicemanager.rc
+ 
+ ifneq ($(TW_INCLUDE_CRYPTO),)
+ TWRP_REQUIRED_MODULES += \
+     vold_prepare_subdirs \
+-    task_profiles.json \
+     fscryptpolicyget.recovery \
+     keystore_auth \
+     keystore2 \
+-    android.system.keystore2-service.xml \
+     keystore2.rc \
+     plat_keystore2_key_contexts
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++TWRP_REQUIRED_MODULES += tb371fc_a17_keystore2_vintf task_profiles.recovery.json
++else
++TWRP_REQUIRED_MODULES += task_profiles.json
++TWRP_REQUIRED_MODULES += android.system.keystore2-service.xml
++endif
+ endif
+ 
+ ifneq ($(wildcard external/zip/Android.bp),)
+@@ -705,6 +781,12 @@ ifeq ($(TW_INCLUDE_PYTHON),true)
+     TWRP_REQUIRED_MODULES += python3_twrp
+ endif
+ 
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++ifeq ($(TB371FC_A17_A16_PERMISSIVE_DIAGNOSTIC):$(TB371FC_A17_VISIBLE_BOOT_PHASES):$(TB371FC_A17_METADATA_MOUNT_TRACE):$(TB371FC_A17_KEYSTORE_BOOT_PROBE):$(TB371FC_A17_STARTUP_STDERR_PROBE),true:true:true:true:true)
++TWRP_REQUIRED_MODULES += tb371fc-a17-startup-stderr.rc
++endif
++endif
++
+ TWRP_REQUIRED_MODULES += file_contexts_text
+ 
+ ifeq ($(BOARD_CACHEIMAGE_PARTITION_SIZE),)
+@@ -730,8 +812,18 @@ LOCAL_MODULE := file_contexts_text
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_REQUIRED_MODULES := file_contexts.bin
+ 
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++# Use the installed Soong module and its matching generated text input.
++recovery_file_contexts_bin := $(TARGET_OUT_ETC)/file_contexts.bin
++recovery_file_contexts_text := $(SOONG_OUT_DIR)/.intermediates/system/sepolicy/file_contexts.concat.tmp/android_common/gen/file_contexts.concat.tmp
++LOCAL_ADDITIONAL_DEPENDENCIES += $(recovery_file_contexts_bin) $(recovery_file_contexts_text)
++LOCAL_POST_INSTALL_CMD := \
++    $(hide) cp $(recovery_file_contexts_text) $(TARGET_RECOVERY_ROOT_OUT)/file_contexts && \
++    cp $(recovery_file_contexts_bin) $(TARGET_RECOVERY_ROOT_OUT)/file_contexts.bin
++else
+ LOCAL_POST_INSTALL_CMD := \
+      $(hide) cp ${SOONG_OUT_DIR}/.intermediates/system/sepolicy/file_contexts.concat.tmp/android_common/gen/file_contexts.concat.tmp $(TARGET_RECOVERY_ROOT_OUT)/file_contexts && cp $(PRODUCT_OUT)/obj/ETC/file_contexts.bin_intermediates/file_contexts.bin $(TARGET_RECOVERY_ROOT_OUT)/
++endif
+ 
+ # One module owns terminal data; concurrent delete/copy recipes race each other.
+ ifneq ($(wildcard external/libncurses/lib/terminfo),)
+@@ -868,4 +960,10 @@ ifeq ($(TW_INCLUDE_FB2PNG), true)
+     include $(commands_TWRP_local_path)/fb2png/Android.mk
+ endif
+ 
++ifeq ($(TARGET_DEVICE),TB371FC)
++ifeq ($(TW_INCLUDE_CRYPTO),true)
++include $(commands_TWRP_local_path)/tb371fc17/crypto.mk
++endif
++endif
++
+ commands_TWRP_local_path :=
+diff --git a/adbbu/libtwadbbu.cpp b/adbbu/libtwadbbu.cpp
+index 39803b0ce661edc3326915d75be3c103d310eed6..bdd6dbe125f2c5882cfd9f7868af5176efc12354 100644
+--- a/adbbu/libtwadbbu.cpp
++++ b/adbbu/libtwadbbu.cpp
+@@ -40,7 +40,6 @@ bool twadbbu::Check_ADB_Backup_File(std::string fname) {
+ 	struct AdbBackupStreamHeader adbbuhdr;
+ 	uint32_t crc, adbbuhdrcrc;
+ 	unsigned char buf[MAX_ADB_READ];
+-	int bytes;
+ 
+ 	int fd = open(fname.c_str(), O_RDONLY);
+ 	if (fd < 0) {
+@@ -48,13 +47,14 @@ bool twadbbu::Check_ADB_Backup_File(std::string fname) {
+ 		close(fd);
+ 		return false;
+ 	}
+-	bytes = read(fd, &buf, sizeof(buf));
++	const ssize_t bytes = read(fd, &buf, sizeof(buf));
+ 	close(fd);
+ 
+-	if (memcpy(&adbbuhdr, buf, sizeof(adbbuhdr)) == NULL) {
+-		printf("Unable to memcpy: %s (%s).\n", fname.c_str(), strerror(errno));
++	if (bytes < static_cast<ssize_t>(sizeof(adbbuhdr))) {
++		printf("Unable to read complete ADB backup header: %s.\n", fname.c_str());
+ 		return false;
+ 	}
++	memcpy(&adbbuhdr, buf, sizeof(adbbuhdr));
+ 	adbbuhdrcrc = adbbuhdr.crc;
+ 	memset(&adbbuhdr.crc, 0, sizeof(adbbuhdr.crc));
+ 	crc = crc32(0L, Z_NULL, 0);
+diff --git a/adbbu/twrpback.cpp b/adbbu/twrpback.cpp
+index b3de76db69dcaa940abe878d59719c616b9e7ec6..b9efe0ee5d00728966ebdf2e1f39d47e44a49ade 100644
+--- a/adbbu/twrpback.cpp
++++ b/adbbu/twrpback.cpp
+@@ -510,7 +510,7 @@ bool twrpback::restore(void) {
+ 	uint64_t md5fnsize = 0, fileBytes = 0;
+ 	bool read_from_adb;
+ 	bool md5sumdata;
+-	bool compressed, tweofrcvd, extraData;
++	bool tweofrcvd = false;
+ 
+ 	read_from_adb = true;
+ 
+@@ -682,7 +682,6 @@ bool twrpback::restore(void) {
+ 					fileBytes = 0;
+ 					read_from_adb = true;
+ 					dataChunkBytes = 0;
+-					extraData = false;
+ 
+ 					digest.init();
+ 					adblogwrite("Restoring TWIMG\n");
+@@ -728,7 +727,6 @@ bool twrpback::restore(void) {
+ 					md5sumdata = false;
+ 					read_from_adb = true;
+ 					dataChunkBytes = 0;
+-					extraData = false;
+ 
+ 					digest.init();
+ 					adblogwrite("Restoring TWFN\n");
+@@ -764,7 +762,6 @@ bool twrpback::restore(void) {
+ 					adblogwrite("Opened restore tar\n");
+ 					#endif
+ 
+-					compressed = twfilehdr.compressed == 1 ? true: false;
+ 					adblogwrite("opening TW_ADB_RESTORE\n");
+ 					adb_write_fd = open(TW_ADB_RESTORE, O_WRONLY);
+ 				}
+diff --git a/bmlutils/bmlutils.c b/bmlutils/bmlutils.c
+index 382c0a5fed0d57f905c607725e852960954bedd3..dcc8810f6bc130e5a8bb1f64c749be8f596e174b 100755
+--- a/bmlutils/bmlutils.c
++++ b/bmlutils/bmlutils.c
+@@ -27,7 +27,7 @@
+ static int restore_internal(const char* bml, const char* filename)
+ {
+     char buf[4096];
+-    int dstfd, srcfd, bytes_read, total_read = 0;
++    int dstfd, srcfd, bytes_read;
+     if (filename == NULL)
+         srcfd = 0;
+     else {
+@@ -41,7 +41,7 @@ static int restore_internal(const char* bml, const char* filename)
+     if (ioctl(dstfd, BML_UNLOCK_ALL, 0))
+         return 4;
+     do {
+-        total_read += bytes_read = read(srcfd, buf, 4096);
++        bytes_read = read(srcfd, buf, 4096);
+         if (!bytes_read)
+             break;
+         if (bytes_read < 4096)
+diff --git a/etc/Android.mk b/etc/Android.mk
+index 3d69f21938e021428d41a8f0c03de8c495e2e308..30e29c884de7b0c783a0cb579bc8e97622f5c686 100755
+--- a/etc/Android.mk
++++ b/etc/Android.mk
+@@ -19,7 +19,7 @@ ifneq ($(TW_EXCLUDE_DEFAULT_USB_INIT), true)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := init.recovery.usb.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ 
+ # Cannot send to TARGET_RECOVERY_ROOT_OUT since build system wipes init*.rc
+ # during ramdisk creation and only allows init.recovery.*.rc files to be copied
+@@ -34,7 +34,7 @@ endif
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := init.recovery.service.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)
+ 
+ LOCAL_SRC_FILES := init.recovery.service22.rc
+@@ -43,7 +43,7 @@ include $(BUILD_PREBUILT)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := init.recovery.hlthchrg.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)
+ 
+ LOCAL_SRC_FILES := init.recovery.hlthchrg26.rc
+@@ -52,7 +52,7 @@ include $(BUILD_PREBUILT)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := init.recovery.ldconfig.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)
+ 
+ LOCAL_SRC_FILES := init.recovery.ldconfig.rc
+@@ -61,7 +61,7 @@ include $(BUILD_PREBUILT)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := nano.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 
+ LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+@@ -71,7 +71,7 @@ ifneq ($(filter $(AB_OTA_UPDATER) $(PRODUCT_USE_DYNAMIC_PARTITIONS) $(TW_INCLUDE
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := hwservicemanager.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+@@ -80,7 +80,7 @@ ifneq ($(filter $(AB_OTA_UPDATER) $(PRODUCT_USE_DYNAMIC_PARTITIONS) $(TW_INCLUDE
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := vndservicemanager.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+@@ -89,27 +89,51 @@ ifneq ($(filter $(AB_OTA_UPDATER) $(PRODUCT_USE_DYNAMIC_PARTITIONS) $(TW_INCLUDE
+         include $(CLEAR_VARS)
+         LOCAL_MODULE := servicemanager.rc
+         LOCAL_MODULE_TAGS := optional
+-        LOCAL_MODULE_CLASS := EXECUTABLES
++        LOCAL_MODULE_CLASS := ETC
+         LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++        LOCAL_SRC_FILES := init/tb371fc-a17-servicemanager-start.rc
++else
+         LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
++endif
+         include $(BUILD_PREBUILT)
+ 
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := keystore2.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 
++	ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_ROM_PROFILE_PROBE),TB371FC:37:user:true)
++	LOCAL_SRC_FILES := init/tb371fc-a17-rom-probe-no-crypto.rc
++	else ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_FOX_STORAGE_TEST),TB371FC:37:user:true)
++	LOCAL_SRC_FILES := init/tb371fc-a17-fox-storage-keystore2.rc
++	else ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_KEY_BEGIN_PROBE):$(TB371FC_A17_DATA_RO_PROBE),TB371FC:37:user:true:true)
++	LOCAL_SRC_FILES := init/tb371fc-a17-data-ro-keystore2.rc
++	else ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_KEY_BEGIN_PROBE):$(TB371FC_A17_KEY_VERIFY_FINISH),TB371FC:37:user:true:true)
++	LOCAL_SRC_FILES := init/tb371fc-a17-key-verify-keystore2.rc
++	else ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(TB371FC_A17_KEY_BEGIN_PROBE),TB371FC:37:user:true)
++	LOCAL_SRC_FILES := init/tb371fc-a17-key-begin-keystore2.rc
++	else
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
++	endif
+ 	include $(BUILD_PREBUILT)
+ 
+ 	include $(CLEAR_VARS)
+-	LOCAL_MODULE := android.system.keystore2-service.xml
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/vintf/manifest
+-	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
++	ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++		# Use the pinned platform fragment, including its frozen AIDL version.
++		LOCAL_MODULE := tb371fc_a17_keystore2_vintf
++		LOCAL_MODULE_STEM := android.system.keystore2-service.xml
++		LOCAL_MODULE_CLASS := ETC
++		LOCAL_PREBUILT_MODULE_FILE := system/security/keystore2/android.system.keystore2-service.xml
++	else
++		LOCAL_MODULE := android.system.keystore2-service.xml
++		LOCAL_MODULE_CLASS := ETC
++		LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
++	endif
+ 	include $(BUILD_PREBUILT)
+ endif
+ 
+@@ -117,7 +141,7 @@ ifeq ($(AB_OTA_UPDATER),true)
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := android.hardware.boot@1.0-service.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ 	include $(BUILD_PREBUILT)
+@@ -125,7 +149,7 @@ ifeq ($(AB_OTA_UPDATER),true)
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := android.hardware.boot@1.1-service.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ 	include $(BUILD_PREBUILT)
+@@ -133,7 +157,7 @@ ifeq ($(AB_OTA_UPDATER),true)
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := android.hardware.boot@1.2-service.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ 	include $(BUILD_PREBUILT)
+@@ -142,7 +166,7 @@ endif
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := android.hardware.health@2.1-service.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ include $(BUILD_PREBUILT)
+@@ -150,7 +174,7 @@ include $(BUILD_PREBUILT)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := android.hardware.health@2.1.xml
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/etc/vintf/manifest
+ LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ include $(BUILD_PREBUILT)
+@@ -158,7 +182,7 @@ include $(BUILD_PREBUILT)
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := android.hardware.health@2.0-service.rc
+ LOCAL_MODULE_TAGS := optional
+-LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MODULE_CLASS := ETC
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ include $(BUILD_PREBUILT)
+@@ -167,7 +191,7 @@ ifeq ($(PRODUCT_USE_DYNAMIC_PARTITIONS),true)
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := lpdumpd.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ 	include $(BUILD_PREBUILT)
+@@ -177,7 +201,7 @@ ifeq ($(TW_INCLUDE_OMAPI), true)
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := se_omapi.rc
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ 	include $(BUILD_PREBUILT)
+@@ -185,19 +209,31 @@ ifeq ($(TW_INCLUDE_OMAPI), true)
+ 	include $(CLEAR_VARS)
+ 	LOCAL_MODULE := se_omapi.xml
+ 	LOCAL_MODULE_TAGS := optional
+-	LOCAL_MODULE_CLASS := EXECUTABLES
++	LOCAL_MODULE_CLASS := ETC
+ 	LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/etc/vintf/manifest
+ 	LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
+ 	include $(BUILD_PREBUILT)
+ endif
+ 
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++ifeq ($(TB371FC_A17_A16_PERMISSIVE_DIAGNOSTIC):$(TB371FC_A17_VISIBLE_BOOT_PHASES):$(TB371FC_A17_METADATA_MOUNT_TRACE):$(TB371FC_A17_KEYSTORE_BOOT_PROBE):$(TB371FC_A17_STARTUP_STDERR_PROBE),true:true:true:true:true)
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc-a17-startup-stderr.rc
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := ETC
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init
++LOCAL_SRC_FILES := init/$(LOCAL_MODULE)
++include $(BUILD_PREBUILT)
++endif
++endif
++
+ ifeq ($(TWRP_INCLUDE_LOGCAT), true)
+     ifeq ($(TARGET_USES_LOGD), true)
+ 
+         include $(CLEAR_VARS)
+         LOCAL_MODULE := init.recovery.logd.rc
+         LOCAL_MODULE_TAGS := optional
+-        LOCAL_MODULE_CLASS := EXECUTABLES
++        LOCAL_MODULE_CLASS := ETC
+ 
+         # Cannot send to TARGET_RECOVERY_ROOT_OUT since build system wipes init*.rc
+         # during ramdisk creation and only allows init.recovery.*.rc files to be copied
+@@ -213,7 +249,7 @@ ifeq ($(TW_USE_TOOLBOX), true)
+     include $(CLEAR_VARS)
+     LOCAL_MODULE := init.recovery.mksh.rc
+     LOCAL_MODULE_TAGS := optional
+-    LOCAL_MODULE_CLASS := EXECUTABLES
++    LOCAL_MODULE_CLASS := ETC
+ 
+     # Cannot send to TARGET_RECOVERY_ROOT_OUT since build system wipes init*.rc
+     # during ramdisk creation and only allows init.recovery.*.rc files to be copied
+diff --git a/etc/init.rc b/etc/init.rc
+index b9921d4619c42da74e36a3799f9a9b1a8185cab1..4452b912603596eff2ddae862ba9429b11e3a08b 100644
+--- a/etc/init.rc
++++ b/etc/init.rc
+@@ -32,6 +32,9 @@ on init
+ 
+     export ANDROID_ROOT /system
+     export ANDROID_DATA /data
++    # Standalone Recovery installs its matching ICU data under /system.
++    export ANDROID_I18N_ROOT /system
++    export ANDROID_TZDATA_ROOT /system
+     export EXTERNAL_STORAGE /sdcard
+ 
+     symlink /proc/self/fd/0 /dev/stdin
+@@ -235,6 +238,7 @@ on property:sys.usb.config=none && property:sys.usb.configfs=1
+     stop fastbootd
+     setprop sys.usb.ffs.ready 0
+     rm /config/usb_gadget/g1/configs/b.1/f1
++    rm /config/usb_gadget/g1/configs/b.1/f2
+     setprop sys.usb.state ${sys.usb.config}
+ 
+ on property:sys.usb.config=sideload && property:sys.usb.ffs.ready=1 && property:sys.usb.configfs=1
+diff --git a/etc/init.recovery.logd.rc b/etc/init.recovery.logd.rc
+index ed413911b2d0673e2fa331815a29b41711bc1606..584059ffe140efd0ba7b23c60a19620386f39251 100644
+--- a/etc/init.recovery.logd.rc
++++ b/etc/init.recovery.logd.rc
+@@ -3,6 +3,7 @@ on init
+ 
+ service logd /system/bin/logd
+     class core
++    socket logd stream 0666 root root
+     socket logdr seqpacket 0666 root root
+     socket logdw dgram+passcred 0222 root root
+     file /proc/kmsg r
+diff --git a/etc/init/tb371fc-a17-data-ro-keystore2.rc b/etc/init/tb371fc-a17-data-ro-keystore2.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..994e977861132b0dfb7caab25eb8bc3477dfa810
+--- /dev/null
++++ b/etc/init/tb371fc-a17-data-ro-keystore2.rc
+@@ -0,0 +1,9 @@
++on late-init
++    start keystore2
++
++service keystore2 /system/bin/keystore2 /tmp/misc/keystore --recovery-read-only-mount
++    class early_hal
++    user root
++    group keystore readproc log
++    writepid /dev/cpuset/foreground/tasks
++    seclabel u:r:recovery:s0
+diff --git a/etc/init/tb371fc-a17-fox-storage-keystore2.rc b/etc/init/tb371fc-a17-fox-storage-keystore2.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fcee2ae7e16e70e881b800bd3c2d31f85fe38be
+--- /dev/null
++++ b/etc/init/tb371fc-a17-fox-storage-keystore2.rc
+@@ -0,0 +1,9 @@
++on late-init
++    start keystore2
++
++service keystore2 /system/bin/keystore2 /tmp/misc/keystore --recovery-existing-storage
++    class early_hal
++    user root
++    group keystore readproc log
++    writepid /dev/cpuset/foreground/tasks
++    seclabel u:r:recovery:s0
+diff --git a/etc/init/tb371fc-a17-key-begin-keystore2.rc b/etc/init/tb371fc-a17-key-begin-keystore2.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..0375f1d591134b95cabb6b4418bd7db957f7a4eb
+--- /dev/null
++++ b/etc/init/tb371fc-a17-key-begin-keystore2.rc
+@@ -0,0 +1,9 @@
++on late-init
++    start keystore2
++
++service keystore2 /system/bin/keystore2 /tmp/misc/keystore --recovery-begin-only
++    class early_hal
++    user root
++    group keystore readproc log
++    writepid /dev/cpuset/foreground/tasks
++    seclabel u:r:recovery:s0
+diff --git a/etc/init/tb371fc-a17-key-verify-keystore2.rc b/etc/init/tb371fc-a17-key-verify-keystore2.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f7d523452301584e74204bb9db35ae87501d50e
+--- /dev/null
++++ b/etc/init/tb371fc-a17-key-verify-keystore2.rc
+@@ -0,0 +1,9 @@
++on late-init
++    start keystore2
++
++service keystore2 /system/bin/keystore2 /tmp/misc/keystore --recovery-verify-finish
++    class early_hal
++    user root
++    group keystore readproc log
++    writepid /dev/cpuset/foreground/tasks
++    seclabel u:r:recovery:s0
+diff --git a/etc/init/tb371fc-a17-rom-probe-no-crypto.rc b/etc/init/tb371fc-a17-rom-probe-no-crypto.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..d327ee60e8b8148c765e79980921cf423d8c277e
+--- /dev/null
++++ b/etc/init/tb371fc-a17-rom-probe-no-crypto.rc
+@@ -0,0 +1 @@
++# The standalone ROM profile probe does not start any decryption service.
+diff --git a/etc/init/tb371fc-a17-servicemanager-start.rc b/etc/init/tb371fc-a17-servicemanager-start.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..6314692976c4becf0824c2dfc6f46022c410ba18
+--- /dev/null
++++ b/etc/init/tb371fc-a17-servicemanager-start.rc
+@@ -0,0 +1,3 @@
++# The platform servicemanager.recovery module provides the service definition.
++on init
++    start servicemanager
+diff --git a/etc/init/tb371fc-a17-startup-stderr.rc b/etc/init/tb371fc-a17-startup-stderr.rc
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3f1055e4480e03995857385f41c3151d8eb8655
+--- /dev/null
++++ b/etc/init/tb371fc-a17-startup-stderr.rc
+@@ -0,0 +1,25 @@
++# TB371FC A17 diagnostics only. Parsed after the imported Recovery rc files.
++# Keep the original service name, PID (exec), options and security context.
++# Mirror only linker/runtime stderr to root-owned, per-boot /dev tmpfs files.
++
++service logd /system/bin/sh -c "umask 077; if ( : >/dev/.tb371fc-diag-logd.stderr ) 2>/dev/null; then exec /system/bin/logd 2>>/dev/.tb371fc-diag-logd.stderr; else exec /system/bin/logd; fi"
++    override
++    class core
++    socket logd stream 0666 root root
++    socket logdr seqpacket 0666 root root
++    socket logdw dgram+passcred 0222 root root
++    file /proc/kmsg r
++    file /dev/kmsg w
++    user root
++    group root
++    capabilities SYSLOG AUDIT_CONTROL SETGID SETUID
++    seclabel u:r:logd:s0
++
++service keymaster-4-1-qti /system/bin/sh -c "umask 077; if ( : >/dev/.tb371fc-diag-keymaster.stderr ) 2>/dev/null; then exec /system/bin/android.hardware.keymaster@4.1-service-qti 2>>/dev/.tb371fc-diag-keymaster.stderr; else exec /system/bin/android.hardware.keymaster@4.1-service-qti; fi"
++    override
++    user root
++    group root
++    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib:/system/lib64:/system/lib:/sbin
++    disabled
++    oneshot
++    seclabel u:r:recovery:s0
+diff --git a/gui/battery.cpp b/gui/battery.cpp
+index 9fca830c0299da75f33d50ed601258f166b077cf..07c17d4b00b2c470e70bef721b6042dd731d86e3 100644
+--- a/gui/battery.cpp
++++ b/gui/battery.cpp
+@@ -36,6 +36,7 @@
+ #include <unistd.h>
+ #include <stdlib.h>
+ 
++#include <algorithm>
+ #include <string>
+ 
+ extern "C" {
+@@ -132,20 +133,20 @@ int GUIBattery::Render(void)
+ 	int mBatteryPercent = DataManager::GetIntValue("tw_battery");
+ 	int mBatteryCharge = DataManager::GetIntValue("charging_now");
+ 	int mBatteryIcon = DataManager::GetIntValue("enable_battery");
+-	ImageResource* finalImage;
++	const bool capacityKnown = mBatteryPercent >= 0 && mBatteryPercent <= 100;
+ 
+-	if (mBatteryPercent > 15 || mBatteryCharge == 1)
++	if (!capacityKnown || mBatteryPercent > 15 || mBatteryCharge == 1)
+ 		gr_color(mColor.red, mColor.green, mColor.blue, mColor.alpha);
+ 	else
+ 		gr_color(mColorLow.red, mColorLow.green, mColorLow.blue, mColorLow.alpha);
+ 
+-	mBatteryPercentStr = mBatteryIcon == 0 ? DataManager::GetStrValue("tw_battery_charge") :
+-											 DataManager::GetStrValue("tw_battery") + "%" ;
++	mBatteryPercentStr = !capacityKnown ? "--%" : mBatteryIcon == 0
++		? DataManager::GetStrValue("tw_battery_charge") : std::to_string(mBatteryPercent) + "%";
+ 	
+ 	int textW = twrpTruetype::gr_ttf_measureEx(mBatteryPercentStr.c_str(), fontResource);
+ 	
+-	if (mBatteryIcon == 1) {
+-		int iconRealX = textW + mPadding + mRenderW;
++	if (mBatteryIcon == 1 && capacityKnown && mRenderW > 0 && mRenderH > 0) {
++		ImageResource* finalImage;
+ 
+ 		if (mStateMode) {
+ 				if (mBatteryPercent > 75) finalImage = mImg100;
+@@ -157,19 +158,28 @@ int GUIBattery::Render(void)
+ 			else 				           finalImage = mImg5  ;
+ 		} else {
+ 			finalImage = (mBatteryPercent > 15 || mBatteryCharge == 1) ? mImg : mLowImg;
+-			int height = mDH * mBatteryPercent / 100;
+-			gr_fill(mDX - iconRealX, mDY+mDH-height, mDW + 1, height + 1);
+ 		}
+ 
+-		if (!finalImage || !finalImage->GetResource())
+-			return -1;
+-		gr_blit(finalImage->GetResource(), 0, 0, mRenderW, mRenderH, mRenderX - iconRealX, mRenderY);
+-
+-
+-		if (!mCharge || !mCharge->GetResource())
+-			return 0;
+-		if (mBatteryCharge == 1)
+-			gr_blit(mCharge->GetResource(), 0, 0, mCW, mCH, mCX - iconRealX, mCY);
++		if (finalImage && finalImage->GetResource()) {
++			// gr_blit copies pixels, so keep the source rectangle inside the bitmap.
++			const int iconW = std::min(mRenderW, finalImage->GetWidth());
++			const int iconH = std::min(mRenderH, finalImage->GetHeight());
++			const int iconX = mRenderX - textW - mPadding - iconW;
++			const int iconY = mRenderY + (mRenderH - iconH) / 2;
++			auto mapX = [&](int layoutX) { return layoutX * iconW / mRenderW; };
++			auto mapY = [&](int layoutY) { return layoutY * iconH / mRenderH; };
++			if (!mStateMode && mBatteryPercent > 0) {
++				const int fillHeight = mapY(mDH) * mBatteryPercent / 100;
++				if (fillHeight > 0)
++					gr_fill(iconX + mapX(mDX - mRenderX),
++					        iconY + mapY(mDY - mRenderY + mDH) - fillHeight,
++					        mapX(mDW + 1), fillHeight);
++			}
++			gr_blit(finalImage->GetResource(), 0, 0, iconW, iconH, iconX, iconY);
++			if (mBatteryCharge == 1 && mCharge && mCharge->GetResource())
++				gr_blit(mCharge->GetResource(), 0, 0, mCW, mCH,
++				        iconX + mapX(mCX - mRenderX), iconY + mapY(mCY - mRenderY));
++		}
+ 
+ 	}
+ 
+diff --git a/gui/gesture.cpp b/gui/gesture.cpp
+index b2a2f3905d5f69686ef2c22c6f530a12640f3df8..5781479bff6b07fd0c4f6b02c67e35f3d06bb435 100755
+--- a/gui/gesture.cpp
++++ b/gui/gesture.cpp
+@@ -63,7 +63,11 @@ GUIGesture::GUIGesture(xml_node<>* node)
+ 
+ 	xml_node<>* child = FindNode(node, "settings");
+ 	mMode = LoadAttrInt(child, "side", mMode);
+-	mSensetivity = LoadAttrIntScaleX(child, "sense", mSensetivity);
++	// The movement threshold and touch coordinates must use the same axis.
++	if (mMode == 0 || mMode == 3)
++		mSensetivity = LoadAttrIntScaleY(child, "sense", mSensetivity);
++	else
++		mSensetivity = LoadAttrIntScaleX(child, "sense", mSensetivity);
+ 
+ 	int x = 0, y = 0, w = 0, h = 0;
+ 	if (hasFill)
+@@ -118,7 +122,7 @@ int GUIGesture::NotifyTouch(TOUCH_STATE state, int x, int y)
+ {
+ 	if (!isConditionTrue())	 return -1;
+ 
+-	int center = DataManager::GetIntValue("center_y");
++	const int center = gr_fb_height() / 2;
+ 
+ 	if (state == TOUCH_START)
+ 		vibrateLock = false; //Execute gesture action only one time
+diff --git a/gui/slidervalue.cpp b/gui/slidervalue.cpp
+index b068b2ecda780ffb54e841206ac983a0e0c3339c..db7d6cb0f0635c8c11b613da52052f7766703c7e 100755
+--- a/gui/slidervalue.cpp
++++ b/gui/slidervalue.cpp
+@@ -315,10 +315,14 @@ int GUISliderValue::Render(void)
+ 
+ 	if (mHandleImage && mHandleImage->GetResource())
+ 	{
+-		gr_surface s = mHandleImage->GetResource();
++		ImageResource* handle = mHandleImage;
+ 		if (mDragging && mHandleHoverImage && mHandleHoverImage->GetResource())
+-			s = mHandleHoverImage->GetResource();
+-		gr_blit(s, 0, 0, mSliderW, mSliderH, sliderX, mLineY + (mLineH/2 - mSliderH/2));
++			handle = mHandleHoverImage;
++		// The layout slot and an aspect-preserved bitmap can scale differently.
++		const int width = std::min(mSliderW, handle->GetWidth());
++		const int height = std::min(mSliderH, handle->GetHeight());
++		gr_blit(handle->GetResource(), 0, 0, width, height,
++		        sliderX + (mSliderW - width) / 2, mLineY + (mLineH - height) / 2);
+ 	}
+ 	else
+ 	{
+diff --git a/libpixelflinger/clear.cpp b/libpixelflinger/clear.cpp
+index b962456353fafd4424ec3bf4aa7beda4eb1f8cac..5db35d9a7e3368ab5c943454e5cb166af614b52a 100644
+--- a/libpixelflinger/clear.cpp
++++ b/libpixelflinger/clear.cpp
+@@ -15,7 +15,8 @@
+ ** limitations under the License.
+ */
+ 
+-#include <cutils/memory.h>
++#include <algorithm>
++#include <cstring>
+ 
+ #include "clear.h"
+ #include "buffer.h"
+@@ -70,7 +71,8 @@ static void memset2d(context_t* c, const surface_t& s, uint32_t packed,
+         break;
+     case 2:
+         do {
+-            android_memset16((uint16_t*)dst, packed, w);
++            std::fill_n(reinterpret_cast<uint16_t*>(dst), w / sizeof(uint16_t),
++                        static_cast<uint16_t>(packed));
+             dst += stride;
+         } while(--h);
+         break;
+@@ -78,7 +80,7 @@ static void memset2d(context_t* c, const surface_t& s, uint32_t packed,
+         break;
+     case 4:
+         do {
+-            android_memset32((uint32_t*)dst, packed, w);
++            std::fill_n(reinterpret_cast<uint32_t*>(dst), w / sizeof(uint32_t), packed);
+             dst += stride;
+         } while(--h);
+         break;
+diff --git a/libpixelflinger/scanline.cpp b/libpixelflinger/scanline.cpp
+index 4cc23c77381102a9035dadfd4dd1ae5537fe76e0..42b39a0fd8ec33f953d43df4087d8535cb2264e1 100644
+--- a/libpixelflinger/scanline.cpp
++++ b/libpixelflinger/scanline.cpp
+@@ -22,7 +22,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-#include <cutils/memory.h>
++#include <algorithm>
+ #include <log/log.h>
+ 
+ #include "buffer.h"
+@@ -2287,7 +2287,7 @@ void scanline_memset16(context_t* c)
+     surface_t* cb = &(c->state.buffers.color);
+     uint16_t* dst = reinterpret_cast<uint16_t*>(cb->data) + (x+(cb->stride*y));
+     uint32_t packed = c->packed;
+-    android_memset16(dst, packed, ct*2);
++    std::fill_n(dst, ct, static_cast<uint16_t>(packed));
+ }
+ 
+ void scanline_memset32(context_t* c)
+@@ -2298,7 +2298,7 @@ void scanline_memset32(context_t* c)
+     surface_t* cb = &(c->state.buffers.color);
+     uint32_t* dst = reinterpret_cast<uint32_t*>(cb->data) + (x+(cb->stride*y));
+     uint32_t packed = GGL_HOST_TO_RGBA(c->packed);
+-    android_memset32(dst, packed, ct*4);
++    std::fill_n(dst, ct, packed);
+ }
+ 
+ void scanline_clear(context_t* c)
+diff --git a/libpixelflinger/trap.cpp b/libpixelflinger/trap.cpp
+index 06ad2373c35979184c5da5b28ec42418a0687e9e..f2ad7c274c8dd482e21ba0a245c711e91af1e315 100644
+--- a/libpixelflinger/trap.cpp
++++ b/libpixelflinger/trap.cpp
+@@ -21,7 +21,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+-#include <cutils/memory.h>
++#include <algorithm>
+ #include <log/log.h>
+ 
+ #include "trap.h"
+@@ -918,7 +918,7 @@ static int compare_edges(const AAEdge *e0, const AAEdge *e1) {
+ static inline 
+ void SET_COVERAGE(int16_t*& p, int32_t value, ssize_t n)
+ {
+-    android_memset16((uint16_t*)p, value, n*2);
++    std::fill_n(reinterpret_cast<uint16_t*>(p), n, static_cast<uint16_t>(value));
+     p += n;
+ }
+ 
+diff --git a/libtar/Android.mk b/libtar/Android.mk
+index 5397121d371ee172f9549c5a4dc2bad0f76dd16e..068af8eff1dae32ed3896d16bff4ee367a27d89b 100755
+--- a/libtar/Android.mk
++++ b/libtar/Android.mk
+@@ -5,6 +5,10 @@ include $(CLEAR_VARS)
+ 
+ LOCAL_MODULE := libtar
+ LOCAL_MODULE_TAGS := optional
++ifeq ($(TARGET_DEVICE),TB371FC)
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/lib64
++endif
+ LOCAL_SRC_FILES := append.c block.c decode.c encode.c extract.c handle.c output.c util.c wrapper.c basename.c strmode.c libtar_hash.c libtar_list.c dirname.c android_utils.c
+ LOCAL_C_INCLUDES += $(LOCAL_PATH) \
+                     external/zlib
+@@ -14,7 +18,12 @@ LOCAL_C_INCLUDES += external/libselinux/include
+ LOCAL_SHARED_LIBRARIES += libselinux
+ 
+ ifeq ($(TW_INCLUDE_CRYPTO_FBE), true)
+-    LOCAL_STATIC_LIBRARIES += libvold libscrypt_static libasync_safe
++    LOCAL_STATIC_LIBRARIES += libscrypt_static libasync_safe
++    ifeq ($(TARGET_DEVICE),TB371FC)
++        LOCAL_SHARED_LIBRARIES += libtwrp_vold_crypto
++    else
++        LOCAL_STATIC_LIBRARIES += libvold
++    endif
+     LOCAL_SHARED_LIBRARIES +=  \
+         android.hardware.boot@1.0 \
+         android.hardware.boot-V1-ndk \
+@@ -28,7 +37,7 @@ ifeq ($(TW_INCLUDE_CRYPTO_FBE), true)
+         android.hardware.weaver@1.0 \
+         android.hardware.weaver-V2-ndk \
+         android.security.apc-ndk \
+-        android.system.keystore2-V4-ndk \
++        android.system.keystore2-V6-ndk \
+         android.security.authorization-ndk \
+         android.security.maintenance-ndk \
+         libselinux \
+@@ -53,7 +62,6 @@ ifeq ($(TW_INCLUDE_CRYPTO_FBE), true)
+         libkeymaster4support \
+         libkeymaster4_1support \
+         libf2fs_sparseblock \
+-        libkeyutils \
+         liblog \
+         libhwbinder \
+         libchrome \
+diff --git a/minadbd/Android.bp b/minadbd/Android.bp
+index 7066d50f50b5b79a7d51418a5a37c891ada5bbbc..05140b3451fc32a27e3d250b5dd3d1b010ce442f 100644
+--- a/minadbd/Android.bp
++++ b/minadbd/Android.bp
+@@ -100,7 +100,7 @@ cc_binary {
+     ],
+ 
+     shared_libs: [
+-        "android.hardware.health-V4-ndk", // from librecovery_utils
++        "android.hardware.health-V5-ndk", // from librecovery_utils
+         "libbase",
+         "libcrypto",
+     ],
+@@ -132,7 +132,7 @@ cc_test {
+     ],
+ 
+     static_libs: [
+-        "android.hardware.health-V4-ndk", // from librecovery_utils
++        "android.hardware.health-V5-ndk", // from librecovery_utils
+         "libminadbd_services",
+         "libfusesideload",
+         "librecovery_utils",
+diff --git a/minuitwrp/libminuitwrp_defaults.go b/minuitwrp/libminuitwrp_defaults.go
+index 1a7e49df25bbd9f638109560cc6a0b7d803f783e..da4ae5583135c5f7f33e67a68e553943247d1d8a 100644
+--- a/minuitwrp/libminuitwrp_defaults.go
++++ b/minuitwrp/libminuitwrp_defaults.go
+@@ -184,16 +184,6 @@ func globalSharedLibs(ctx android.BaseContext) []string {
+ 	return sharedLibs
+ }
+ 
+-func globalRequiredModules(ctx android.BaseContext) []string {
+-	var requiredModules []string
+-
+-	if getMakeVars(ctx, "TARGET_PREBUILT_KERNEL") != "" {
+-		var kernelDir = getMakeVars(ctx, "TARGET_OUT_INTERMEDIATES") + ")/KERNEL_OBJ/usr"
+-		requiredModules = append(requiredModules, kernelDir)
+-	}
+-	return requiredModules
+-}
+-
+ func libMinuiTwrpDefaults(ctx android.LoadHookContext) {
+ 	type props struct {
+ 		Target struct {
+@@ -207,7 +197,6 @@ func libMinuiTwrpDefaults(ctx android.LoadHookContext) {
+ 		Include_dirs []string
+ 		Static_libs  []string
+ 		Shared_libs  []string
+-		Required     []string
+ 	}
+ 
+ 	p := &props{}
+@@ -220,8 +209,6 @@ func libMinuiTwrpDefaults(ctx android.LoadHookContext) {
+ 	p.Static_libs = staticLibs
+ 	sharedLibs := globalSharedLibs(ctx)
+ 	p.Shared_libs = sharedLibs
+-	requiredModules := globalRequiredModules(ctx)
+-	p.Required = requiredModules
+ 	ctx.AppendProperties(p)
+ }
+ 
+diff --git a/mmcutils/mmcutils.c b/mmcutils/mmcutils.c
+index 3f5514edf7a7ad1f632519bdc4b7cd6d4e3e444d..c73771a3c6bb8929cee8d63e8e58e4f992f73246 100755
+--- a/mmcutils/mmcutils.c
++++ b/mmcutils/mmcutils.c
+@@ -527,7 +527,6 @@ mmc_raw_dump (const MmcPartition *partition, const char *out_file) {
+ int
+ mmc_raw_read (const MmcPartition *partition, char *data, int data_size) {
+     FILE *in;
+-    unsigned sz = 0;
+     int ret = -1;
+     char *in_file = partition->device_index;
+ 
+@@ -535,9 +534,6 @@ mmc_raw_read (const MmcPartition *partition, char *data, int data_size) {
+     if (in == NULL)
+         goto ERROR3;
+ 
+-    fseek(in, 0L, SEEK_END);
+-    sz = ftell(in);
+-    fseek(in, 0L, SEEK_SET);
+ 
+     fread(data, data_size, 1, in);
+ 
+diff --git a/mtdutils/mtdutils.c b/mtdutils/mtdutils.c
+index b19c53343f057887a00d2a8f32600466ce97d4f0..36230b705b46dfd3d4e1b85ab8d4bc9c65496378 100644
+--- a/mtdutils/mtdutils.c
++++ b/mtdutils/mtdutils.c
+@@ -674,7 +674,6 @@ int cmd_mtd_backup_raw_partition(const char *partition_name, const char *filenam
+     const MtdPartition *partition;
+     char buf[MTD_BLOCK_SIZE + SPARE_SIZE];
+     size_t partition_size;
+-    size_t total;
+     int fd;
+     int wrote;
+     int len;
+@@ -718,7 +717,6 @@ int cmd_mtd_backup_raw_partition(const char *partition_name, const char *filenam
+         return -1;
+     }
+ 
+-    total = 0;
+     while ((len = mtd_read_data(in, buf, MTD_BLOCK_SIZE)) > 0) {
+         wrote = write(fd, buf, len);
+         if (wrote != len) {
+@@ -727,7 +725,6 @@ int cmd_mtd_backup_raw_partition(const char *partition_name, const char *filenam
+             printf("error writing %s", filename);
+             return -1;
+         }
+-        total += MTD_BLOCK_SIZE;
+     }
+ 
+     mtd_read_close(in);
+diff --git a/mtp/ffs/MtpDevice.cpp b/mtp/ffs/MtpDevice.cpp
+index 8a50ef19088aa589b42e24800e32e9ad7cbb55d1..fce4f60c9f610d6c5e6a449f414ede0479faae02 100644
+--- a/mtp/ffs/MtpDevice.cpp
++++ b/mtp/ffs/MtpDevice.cpp
+@@ -158,13 +158,10 @@ MtpDevice* MtpDevice::open(const char* deviceName, int fd) {
+ 			struct usb_endpoint_descriptor *ep_in_desc = NULL;
+ 			struct usb_endpoint_descriptor *ep_out_desc = NULL;
+ 			struct usb_endpoint_descriptor *ep_intr_desc = NULL;
+-			//USB3 add USB_DT_SS_ENDPOINT_COMP as companion descriptor;
+-			struct usb_ss_ep_comp_descriptor *ep_ss_ep_comp_desc = NULL;
+ 			for (int i = 0; i < 3; i++) {
+ 				ep = (struct usb_endpoint_descriptor *)usb_descriptor_iter_next(&iter);
+ 				if (ep && ep->bDescriptorType == USB_DT_SS_ENDPOINT_COMP) {
+ 					MTPD("Descriptor type is USB_DT_SS_ENDPOINT_COMP for USB3 \n");
+-					ep_ss_ep_comp_desc = (usb_ss_ep_comp_descriptor*)ep;
+ 					ep = (struct usb_endpoint_descriptor *)usb_descriptor_iter_next(&iter);
+ 				 }
+ 
+diff --git a/mtp/ffs/MtpFfsHandle.cpp b/mtp/ffs/MtpFfsHandle.cpp
+index a46cf1f2d77cf1ec00de1e05ba7929008f3502ad..e1fdba71270935f7336560b1e6924b057865e744 100644
+--- a/mtp/ffs/MtpFfsHandle.cpp
++++ b/mtp/ffs/MtpFfsHandle.cpp
+@@ -215,7 +215,6 @@ int MtpFfsHandle::handleControlRequest(const struct usb_ctrlrequest *setup) {
+ 	uint16_t value = setup->wValue;
+ 	std::vector<char> buf;
+ 	buf.resize(length);
+-	int ret = 0;
+ 
+ 	if (!(type & USB_DIR_IN)) {
+ 		if (::read(mControl, buf.data(), length) != length) {
+@@ -228,8 +227,7 @@ int MtpFfsHandle::handleControlRequest(const struct usb_ctrlrequest *setup) {
+ 		case MTP_REQ_RESET:
+ 		case MTP_REQ_CANCEL:
+ 			errno = ECANCELED;
+-			ret = -1;
+-			break;
++			return -1;
+ 		case MTP_REQ_GET_DEVICE_STATUS:
+ 		{
+ 			if (length < sizeof(struct mtp_device_status) + 4) {
+diff --git a/orangefox.mk b/orangefox.mk
+index af2cb2855fd9994173595be68e78d741a4fb0919..684747d7186872aa734a4e5ce40c577d7bb27083 100644
+--- a/orangefox.mk
++++ b/orangefox.mk
+@@ -68,13 +68,18 @@ else
+     LOCAL_CFLAGS += -DOF_CURRENT_BRANCH='"$(OF_CURRENT_BRANCH)"'
+ endif
+ 
+-# include resetprop automatically
+-ifneq ($(TW_INCLUDE_RESETPROP),true)
+-   TW_INCLUDE_RESETPROP := true
+-endif
+-
+-ifneq ($(TW_INCLUDE_LIBRESETPROP),true)
+-   TW_INCLUDE_LIBRESETPROP := true
++# The independent TB371FC A17 user recovery uses init's standard property service.
++OF_TB371FC_A17_STANDARD_PROPERTIES :=
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++    OF_TB371FC_A17_STANDARD_PROPERTIES := true
++    LOCAL_CFLAGS += -DOF_TB371FC_A17_STANDARD_PROPERTIES
++    ifneq ($(strip $(TW_INCLUDE_RESETPROP) $(TW_INCLUDE_LIBRESETPROP) $(TW_OVERRIDE_SYSTEM_PROPS)),)
++        $(error TB371FC A17 user recovery cannot include resetprop or override system properties)
++    endif
++else
++    # Preserve the automatic inclusion on other OrangeFox targets.
++    TW_INCLUDE_RESETPROP := true
++    TW_INCLUDE_LIBRESETPROP := true
+ endif
+ 
+ # turn on magiskboot automatically
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1e67b4968 100755
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -25,6 +25,7 @@
+ #include <sys/stat.h>
+ #include <sys/vfs.h>
+ #include <unistd.h>
++#include <algorithm>
+ #include <map>
+ #include <vector>
+ #include <dirent.h>
+@@ -50,6 +51,7 @@
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+ #include <android-base/strings.h>
++#include <android-base/unique_fd.h>
+ #include <fstab/fstab.h>
+ #include <fs_avb/fs_avb.h>
+ #include <fs_mgr.h>
+@@ -67,6 +69,10 @@
+ #include "data.hpp"
+ #include "startupArgs.hpp"
+ #include "twrp-functions.hpp"
++#include "tb371fc17/boot_phase.h"
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++#include "tb371fc17/metadata_mount.h"
++#endif
+ #include "fixContexts.hpp"
+ #include "exclude.hpp"
+ #include "set_metadata.h"
+@@ -106,10 +112,12 @@ extern "C" {
+ #include "gui/rapidxml.hpp"
+ #ifdef TW_INCLUDE_FBE
+ #include "Decrypt.h"
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++#include "recovery/FsCryptRecovery.h"
++#endif
+ #ifdef TW_INCLUDE_FBE_METADATA_DECRYPT
+ 	#ifdef USE_FSCRYPT
+ 	#include "cryptfs.h"
+-	#include "fscrypt-common.h"	
+ 	#include "MetadataCrypt.h"
+ 	#endif
+ #endif
+@@ -167,6 +175,7 @@ int TWPartitionManager::Set_Crypto_Type(const char* crypto_type) {
+ 	return 0;
+ }
+ 
++#ifndef OF_TB371FC_A17_STANDARD_PROPERTIES
+ void inline Reset_Prop_From_Partition(std::string prop, std::string def, TWPartition *ven, TWPartition *odm) {
+ 	bool prop_on_odm = false, prop_on_vendor = false;
+ 	string prop_value;
+@@ -227,6 +236,8 @@ void inline Process_ResetProps(TWPartition *ven, TWPartition *odm) {
+ #endif
+ }
+ 
++#endif  // !OF_TB371FC_A17_STANDARD_PROPERTIES
++
+ static inline std::string KM_Ver_From_Manifest(std::string ver) {
+ 	TWFunc::Get_Service_From_Manifest("/vendor", "android.hardware.keymaster", ver);
+ 	#ifdef OF_NO_KEYMASTER_VER_4X
+@@ -497,7 +508,9 @@ clear:
+ 		if (ven) ven->Mount(Display_Error);
+ 		if (odm) odm->Mount(Display_Error);
+ 
++#ifndef OF_TB371FC_A17_STANDARD_PROPERTIES
+ 		Process_ResetProps(ven, odm);
++#endif
+ 		parse_userdata = true;
+ 
+ #ifndef TW_SKIP_ADDITIONAL_FSTAB
+@@ -540,6 +553,8 @@ void TWPartitionManager::Setup_Fstab_Partitions(bool Display_Error) {
+ 		unsigned int storageid = 1 << 16;	// upper 16 bits are for physical storage device, we pretend to have only one
+ 
+ 		for (iter = Partitions.begin(); iter != Partitions.end(); iter++) {
++			if ((*iter)->Mount_Point == "/data")
++				tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kDataPartition);
+ 			(*iter)->Partition_Post_Processing(Display_Error);
+ 
+ 			if ((*iter)->Is_Storage) {
+@@ -558,6 +573,7 @@ void TWPartitionManager::Setup_Fstab_Partitions(bool Display_Error) {
+ 				(*iter)->Has_Android_Secure = false;
+ 		}
+ 
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kSystemSetup);
+ 		Unlock_Block_Partitions();
+ 
+ 		//Setup Apex before decryption
+@@ -631,6 +647,7 @@ void TWPartitionManager::Setup_Fstab_Partitions(bool Display_Error) {
+ 
+ 	#ifdef TW_INCLUDE_CRYPTO
+ 		DataManager::SetValue(TW_IS_ENCRYPTED, 1);
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kDecryptData);
+ 		Decrypt_Data();
+ 	#endif
+ 
+@@ -679,6 +696,38 @@ void TWPartitionManager::Decrypt_Data() {
+ 	TWPartition* Decrypt_Data = Find_Partition_By_Path("/data");
+ 	if (Decrypt_Data && Decrypt_Data->Is_Encrypted && !Decrypt_Data->Is_Decrypted) {
+ 		Set_Crypto_State();
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++		// Unlike the old fork, Android 17 vold neither accepts a recovery fstab
++		// argument nor publishes the mapped path as a property.
++		if (Decrypt_Data->Mount_Point != "/data" ||
++		    Decrypt_Data->Key_Directory != "/metadata/vold/metadata_encryption") {
++			LOGERR("TB371FC: unexpected metadata key directory or mount point\n");
++			return;
++		}
++		TWPartition* meta = Find_Partition_By_Path("/metadata");
++		if (!meta || (!meta->Is_Mounted() && !Mount_By_Path("/metadata", false))) {
++			LOGERR("TB371FC: /metadata unavailable\n");
++			return;
++		}
++		Set_Crypto_Type("file");
++		std::string mapped;
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kMetadataMount);
++		if (!tb371fc17::MountExistingData(Decrypt_Data->Actual_Block_Device,
++		                                Decrypt_Data->Current_File_System,
++		                                Decrypt_Data->Key_Directory,
++		                                additional_fstab, &mapped)) {
++			LOGERR("TB371FC: metadata-encrypted /data NOT verified\n");
++			return;
++		}
++		Decrypt_Data->Decrypted_Block_Device = mapped;
++		// Do not set Is_Decrypted for a metadata-only mount; DE and user CE
++		// retain their original, separate authentication paths.
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kDeviceEncryptedKeys);
++		if (!Decrypt_Data->Decrypt_FBE_DE()) {
++			LOGERR("TB371FC: /data mounted, DE setup failed\n");
++			return;
++		}
++#else
+ 		TWPartition* Key_Directory_Partition = Find_Partition_By_Path(Decrypt_Data->Key_Directory);
+ 		if (Key_Directory_Partition != nullptr)
+ 			if (!Key_Directory_Partition->Is_Mounted())
+@@ -713,6 +762,7 @@ void TWPartitionManager::Decrypt_Data() {
+ 			LOGERR("Metadata FBE decrypt support not present in this TWRP\n");
+ #endif
+ 		}
++#endif
+ 		if (Decrypt_Data->Is_FBE) {
+ 			if (DataManager::GetIntValue(TW_CRYPTO_PWTYPE) == 0) {
+ 				if (Decrypt_Device("!") == 0) {
+@@ -1946,6 +1996,7 @@ int TWPartitionManager::Wipe_Android_Secure(void) {
+ 	return false;
+ }
+ 
++#ifndef OF_TB371FC_A17_STANDARD_PROPERTIES
+ // check and update any necessary props before formatting /data
+ static void Update_Encryption_Props_Before_Format() {
+ 	bool Display_Error = false;
+@@ -1962,6 +2013,8 @@ static void Update_Encryption_Props_Before_Format() {
+ 	}
+ }
+ 
++#endif  // !OF_TB371FC_A17_STANDARD_PROPERTIES
++
+ int TWPartitionManager::Format_Data(void) {
+ 	if (TWFunc::Block_Operations_Until_Reboot())
+ 		return false;
+@@ -1972,7 +2025,7 @@ int TWPartitionManager::Format_Data(void) {
+ 		metadata->UnMount(false);
+ 
+ 	if (dat != NULL) {
+-		#ifdef OF_REFRESH_ENCRYPTION_PROPS_BEFORE_FORMAT
++		#if defined(OF_REFRESH_ENCRYPTION_PROPS_BEFORE_FORMAT) && !defined(OF_TB371FC_A17_STANDARD_PROPERTIES)
+ 		Update_Encryption_Props_Before_Format(); // call here, because it must run before Unmap_Super_Devices is executed
+ 		#endif
+ 		if (android::base::GetBoolProperty("ro.virtual_ab.enabled", false)) {
+@@ -2176,8 +2229,39 @@ void TWPartitionManager::Update_System_Details(void) {
+ 	return;
+ }
+ 
+-void TWPartitionManager::Post_Decrypt(const string& Block_Device) {
++bool TWPartitionManager::Post_Decrypt(const string& Block_Device) {
+ 	TWPartition* dat = Find_Partition_By_Path("/data");
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	if (dat && dat->Is_FBE) {
++		const bool was_decrypted = dat->Is_Decrypted;
++		const auto previous_symlink = dat->Symlink_Path;
++		dat->Is_Decrypted = true;
++		dat->Symlink_Path.clear();
++		if (!dat->Mount(false) || !android::vold::fscrypt_recovery_primary_media_readable()) {
++			LOGERR("TB371FC: user 0 CE did not unlock internal storage\n");
++			dat->Is_Decrypted = was_decrypted;
++			dat->Symlink_Path = previous_symlink;
++			return false;
++		}
++		dat->Symlink_Path = "/data/media/0";
++		if (!dat->Bind_Mount(false)) {
++			LOGERR("TB371FC: internal storage bind mount failed\n");
++			dat->Is_Decrypted = was_decrypted;
++			dat->Symlink_Path = previous_symlink;
++			return false;
++		}
++		dat->Storage_Path = dat->Symlink_Path;
++		DataManager::SetValue(TW_INTERNAL_PATH, dat->Storage_Path);
++		DataManager::SetValue("tw_storage_path", dat->Storage_Path);
++		DataManager::SetValue("tw_settings_path", Fox_Home);
++		DataManager::SetValue(TW_IS_DECRYPTED, 1);
++		DataManager::SetValue(TW_IS_ENCRYPTED, 0);
++		property_set("twrp.decrypt.done", "true");
++		gui_msg("decrypt_success_nodev=Data successfully decrypted");
++		Update_System_Details();
++		return true;
++	}
++#endif
+ 
+ 	if (dat != NULL) {
+ 		// reparse for /cache/recovery/command
+@@ -2236,12 +2320,24 @@ void TWPartitionManager::Post_Decrypt(const string& Block_Device) {
+ 		if (!dat->Bind_Mount(false))
+ 			LOGERR("Unable to bind mount /sdcard to %s\n", dat->Storage_Path.c_str());
+ 		}
+-	} else
+-		LOGERR("Unable to locate data partition.\n");
++		return true;
++	}
++	LOGERR("Unable to locate data partition.\n");
++	return false;
+ }
+ 
+ void TWPartitionManager::Parse_Users() {
+ #ifdef TW_INCLUDE_FBE
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	Users_List.clear();
++	for (const auto& user : android::vold::fscrypt_recovery_get_users()) {
++		if (user.id > 9999) continue;
++		const auto id = std::to_string(user.id);
++		std::string filename;
++		Users_List.push_back({id, id, android::keystore::Get_Password_Type(user.id, filename),
++		                      user.ce_unlocked});
++	}
++#else
+ 	char user_check_result[PROPERTY_VALUE_MAX];
+ 	for (int userId = 0; userId <= 9999; userId++) {
+ 		string prop = "twrp.user." + to_string(userId) + ".decrypt";
+@@ -2302,6 +2398,7 @@ void TWPartitionManager::Parse_Users() {
+ 			Users_List.push_back(user);
+ 		}
+ 	}
++#endif
+ 	Check_Users_Decryption_Status();
+ #endif
+ }
+@@ -2327,7 +2424,7 @@ void TWPartitionManager::Mark_User_Decrypted(int userID) {
+ 
+ void TWPartitionManager::Check_Users_Decryption_Status() {
+ #ifdef TW_INCLUDE_FBE
+-	int all_is_decrypted = 1;
++	int all_is_decrypted = !Users_List.empty();
+ 	std::vector<users_struct>::iterator iter;
+ 	for (iter = Users_List.begin(); iter != Users_List.end(); iter++) {
+ 		if (!(*iter).isDecrypted) {
+@@ -2340,8 +2437,10 @@ void TWPartitionManager::Check_Users_Decryption_Status() {
+ 		LOGINFO("All found users are decrypted.\n");
+ 		DataManager::SetValue("tw_all_users_decrypted", "1");
+ 		property_set("twrp.all.users.decrypted", "true");
+-	} else
++	} else {
+ 		DataManager::SetValue("tw_all_users_decrypted", "0");
++		property_set("twrp.all.users.decrypted", "false");
++	}
+ #endif
+ }
+ 
+@@ -2361,7 +2460,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ 
+   property_set("orangefox.mount_to_decrypt", "1");
+   Set_Crypto_State();
+-  Set_Crypto_Type("block");
++  Set_Crypto_Type(DataManager::GetIntValue(TW_IS_FBE) ? "file" : "block");
+ 
+   if (DataManager::GetIntValue(TW_IS_FBE))
+     {
+@@ -2369,14 +2468,17 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ 		if (!Mount_By_Path("/data", true)) // /data has to be mounted for FBE
+ 			return -1;
+ 
+-		bool user_need_decrypt = false;
+-		std::vector<users_struct>::iterator iter;
+-		for (iter = Users_List.begin(); iter != Users_List.end(); iter++) {
+-			if (atoi((*iter).userId.c_str()) == user_id && !(*iter).isDecrypted) {
+-				user_need_decrypt = true;
+-			}
++		const auto user = std::find_if(Users_List.begin(), Users_List.end(), [user_id](const auto& entry) {
++			return entry.userId == std::to_string(user_id);
++		});
++		if (user == Users_List.end()) {
++			LOGERR("No installed DE key for user %d\n", user_id);
++			return -1;
+ 		}
+-		if (!user_need_decrypt) {
++		if (user->isDecrypted) {
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++			if (user_id == 0 && !Post_Decrypt("")) return -1;
++#endif
+ 			LOGINFO("User %d does not require decryption\n", user_id);
+ 			return 0;
+ 		}
+@@ -2386,6 +2488,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ 			usleep(2000); // A small sleep is needed after mounting /data to ensure reliable decrypt...maybe because of DE?
+ 		gui_msg(Msg("decrypting_user_fbe=Attempting to decrypt FBE for user {1}...")(user_id));
+ 		if (android::keystore::Decrypt_User(user_id, Password)) {
++			if (user_id == 0 && !Post_Decrypt("")) return -1;
+ 			gui_msg(Msg("decrypt_user_success_fbe=User {1} Decrypted Successfully")(user_id));
+ 			Mark_User_Decrypted(user_id);
+ 			if (user_id == 0) {
+@@ -2405,7 +2508,6 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+ 						gui_msg(Msg("decrypt_user_fail_fbe=Failed to decrypt user {1}")(tmp_user_id));
+ 					}
+ 				}
+-				Post_Decrypt("");
+ 			}
+ 
+ 			return 0;
+@@ -2469,7 +2571,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+     }
+   else
+     {
+-      Post_Decrypt(crypto_blkdev);
++      if (!Post_Decrypt(crypto_blkdev)) return -1;
+     }
+   return 0;
+ #else
+@@ -3112,7 +3214,123 @@ TWPartition *TWPartitionManager::Get_Default_Storage_Partition()
+ 	return res;
+ }
+ 
+-bool TWPartitionManager::Enable_MTP(void) {
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++static bool RecoveryUsbTraceEnabled() {
++	return android::base::GetBoolProperty("ro.boot.tb371fc_usb_trace", false);
++}
++
++static void MarkRecoveryUsbTrace(const char* stage) {
++	if (!RecoveryUsbTraceEnabled()) return;
++	const android::base::unique_fd fd(open("/sys/kernel/tracing/trace_marker", O_WRONLY | O_CLOEXEC));
++	if (fd.get() >= 0) android::base::WriteStringToFd(std::string("TB371FC ") + stage, fd.get());
++}
++
++static void LogRecoveryUsbTrace() {
++	if (!RecoveryUsbTraceEnabled()) return;
++	std::string contents;
++	if (!android::base::ReadFileToString("/sys/kernel/tracing/trace", &contents)) {
++		PLOG(WARNING) << "TB371FC USB trace could not be read";
++		return;
++	}
++	const auto lines = android::base::Split(contents, "\n");
++	const auto first = lines.size() > 160 ? lines.size() - 160 : 0;
++	for (size_t i = first; i < lines.size(); ++i) {
++		auto line = lines[i];
++		if (line.find("dwc3_writel:") != std::string::npos) {
++			const auto addr = line.find("addr ");
++			const auto value = line.find(" value ");
++			if (addr != std::string::npos && value != std::string::npos && value > addr)
++				line.erase(addr, value - addr + 1);
++		}
++		if (line.find("dwc3_") != std::string::npos || line.find("TB371FC ") != std::string::npos)
++			LOG(INFO) << "TB371FC USB trace: " << line;
++	}
++}
++
++static void LogRecoveryUsbState(const char* stage) {
++	MarkRecoveryUsbTrace(stage);
++	auto get_prop = [](const char* key) { return android::base::GetProperty(key, "-"); };
++	std::string bound, link;
++	android::base::ReadFileToString("/config/usb_gadget/g1/UDC", &bound);
++	const auto controller = get_prop("sys.usb.controller");
++	if (controller != "-")
++		android::base::ReadFileToString("/sys/class/udc/" + controller + "/state", &link);
++	LOG(INFO) << "Recovery USB " << stage << ": config=" << get_prop("sys.usb.config")
++	          << " state=" << get_prop("sys.usb.state") << " controller=" << controller
++	          << " gadget-udc=" << android::base::Trim(bound)
++	          << " link=" << android::base::Trim(link)
++	          << " adbd=" << get_prop("init.svc.adbd")
++	          << " ffs-adb=" << get_prop("sys.usb.ffs.ready")
++	          << " ffs-mtp=" << get_prop("sys.usb.ffs.mtp.ready");
++}
++
++static bool SetRecoveryUsbConfig(const char* config) {
++	const bool ready = android::base::SetProperty("sys.usb.config", config) &&
++	                   android::base::WaitForProperty("sys.usb.state", config, std::chrono::seconds(4));
++	if (!ready)
++		LogRecoveryUsbState("switch timed out");
++	return ready;
++}
++
++static std::string WaitForRecoveryUsbLink(const std::string& udc) {
++	using std::chrono::steady_clock;
++	using std::chrono::milliseconds;
++	const android::base::unique_fd fd(open((udc + "/state").c_str(), O_RDONLY | O_CLOEXEC));
++	if (fd.get() < 0) {
++		PLOG(WARNING) << "Recovery USB: cannot open UDC state";
++		return {};
++	}
++	const auto deadline = steady_clock::now() + milliseconds(1600);
++	std::string link;
++	while (true) {
++		char value[32];
++		const ssize_t length = TEMP_FAILURE_RETRY(pread(fd.get(), value, sizeof(value), 0));
++		if (length <= 0) return {};
++		link = android::base::Trim(std::string(value, length));
++		const int remaining = std::chrono::ceil<milliseconds>(deadline - steady_clock::now()).count();
++		if (link == "configured" || link == "suspended" || remaining <= 0) return link;
++		pollfd event{fd.get(), POLLPRI, 0};
++		if (poll(&event, 1, remaining) < 0 && errno != EINTR) return {};
++		if (event.revents & (POLLHUP | POLLNVAL)) return {};
++	}
++}
++
++static void ReconnectRecoveryUsbIfStalled() {
++	const auto controller = android::base::GetProperty("sys.usb.controller", "");
++	if (controller.empty() || access("/sys/class/typec/port0-partner", F_OK) != 0) return;
++
++	const std::string udc = "/sys/class/udc/" + controller;
++	const auto link = WaitForRecoveryUsbLink(udc);
++	const bool trace_only = RecoveryUsbTraceEnabled();
++	LogRecoveryUsbState(trace_only ? "initial enumeration (trace only)" : "initial enumeration");
++	if (trace_only || (link != "not attached" && link != "not-attached")) return;
++
++	// Recheck the current role before touching the controller. A cable move or
++	// a Type-C role change may have happened while waiting for enumeration.
++	std::string role;
++	if (access("/sys/class/typec/port0-partner", F_OK) != 0 ||
++	    !android::base::ReadFileToString("/sys/class/typec/port0/data_role", &role) ||
++	    role.find("[device]") == std::string::npos) return;
++
++	const std::string soft_connect = udc + "/soft_connect";
++	auto set_link = [&](const char* command) {
++		const android::base::unique_fd fd(open(soft_connect.c_str(), O_WRONLY | O_CLOEXEC));
++		if (fd.get() >= 0 && android::base::WriteStringToFd(command, fd.get())) return true;
++		PLOG(WARNING) << "Recovery USB: soft_connect " << command;
++		return false;
++	};
++	MarkRecoveryUsbTrace("soft disconnect");
++	if (!set_link("disconnect")) return;
++	// Give the host time to observe the pull-up drop before announcing again.
++	usleep(100000);
++	MarkRecoveryUsbTrace("soft connect");
++	if (!set_link("connect")) return;
++	WaitForRecoveryUsbLink(udc);
++	LogRecoveryUsbState("after controller reconnect");
++}
++#endif
++
++bool TWPartitionManager::Enable_MTP([[maybe_unused]] bool at_boot) {
+ #ifdef TW_HAS_MTP
+ 	if (mtppid) {
+ 		LOGINFO("MTP already enabled\n");
+@@ -3126,6 +3344,17 @@ bool TWPartitionManager::Enable_MTP(void) {
+ 		return false;
+ 	}
+ 
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	if (!SetRecoveryUsbConfig("none") ||
++	    !android::base::SetProperty("sys.usb.ffs.mtp.ready", "0") ||
++	    !android::base::SetProperty("sys.usb.config", "mtp,adb")) {
++		close(mtppipe[0]);
++		close(mtppipe[1]);
++		LOGERR("Failed to configure MTP USB functions\n");
++		Disable_MTP();
++		return false;
++	}
++#else
+ 	char old_value[PROPERTY_VALUE_MAX];
+ 	property_get("sys.usb.config", old_value, "");
+ 	if (strcmp(old_value, "mtp,adb") != 0) {
+@@ -3140,6 +3369,7 @@ bool TWPartitionManager::Enable_MTP(void) {
+ 		TWFunc::write_to_file("/sys/class/android_usb/android0/idProduct", productstr);
+ 		property_set("sys.usb.config", "mtp,adb");
+ 	}
++#endif
+ 	/* To enable MTP debug, use the twrp command line feature:
+ 	 * twrp set tw_mtp_debug 1
+ 	 */
+@@ -3148,13 +3378,31 @@ bool TWPartitionManager::Enable_MTP(void) {
+ 	if (mtppid) {
+ 		close(mtppipe[0]); // Host closes read side
+ 		mtp_write_fd = mtppipe[1];
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++		if (!android::base::WaitForProperty("sys.usb.state", "mtp,adb", std::chrono::seconds(4))) {
++			LogRecoveryUsbState("MTP descriptors did not bind");
++			LOGERR("MTP USB functions did not become ready\n");
++			Disable_MTP();
++			return false;
++		}
++		LogRecoveryUsbState("MTP configured");
++#endif
+ 		DataManager::SetValue("tw_mtp_enabled", 1);
+ 		Add_All_MTP_Storage();
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++		if (at_boot) {
++			ReconnectRecoveryUsbIfStalled();
++			LogRecoveryUsbTrace();
++		}
++#endif
+ 		return true;
+ 	} else {
+ 		close(mtppipe[0]);
+ 		close(mtppipe[1]);
+ 		gui_err("mtp_fail=Failed to enable MTP");
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++		Disable_MTP();
++#endif
+ 		return false;
+ 	}
+ #else
+@@ -3181,6 +3429,13 @@ void TWPartitionManager::Add_All_MTP_Storage(void) {
+ }
+ 
+ bool TWPartitionManager::Disable_MTP(void) {
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	if (android::base::GetProperty("sys.usb.config", "") != "adb" &&
++	    !SetRecoveryUsbConfig("none")) {
++		LOGERR("Timed out unbinding the USB gadget\n");
++		return false;
++	}
++#else
+ 	char old_value[PROPERTY_VALUE_MAX];
+ 	property_set("sys.usb.ffs.mtp.ready", "0");
+ 	property_get("sys.usb.config", old_value, "");
+@@ -3196,17 +3451,22 @@ bool TWPartitionManager::Disable_MTP(void) {
+ 		TWFunc::write_to_file("/sys/class/android_usb/android0/idProduct", productstr);
+ 		usleep(2000);
+ 	}
++#endif
+ #ifdef TW_HAS_MTP
+ 	if (mtppid) {
+ 		LOGINFO("Disabling MTP\n");
+ 		int status;
+-		kill(mtppid, SIGKILL);
++		const auto pid = mtppid;
++		kill(pid, SIGKILL);
+ 		mtppid = 0;
+ 		// We don't care about the exit value, but this prevents a zombie process
+-		waitpid(mtppid, &status, 0);
++		TEMP_FAILURE_RETRY(waitpid(pid, &status, 0));
+ 		close(mtp_write_fd);
+ 		mtp_write_fd = -1;
+ 	}
++#endif
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	android::base::SetProperty("sys.usb.ffs.mtp.ready", "0");
+ #endif
+ 	property_set("sys.usb.config", "adb");
+ #ifdef TW_HAS_MTP
+@@ -4713,8 +4973,13 @@ bool TWPartitionManager::Prepare_All_Super_Volumes() {
+ }
+ 
+ std::string TWPartitionManager::Get_Super_Partition() {
++#if PLATFORM_SDK_VERSION >= 37
++	// Android 17 fs_mgr resolves the physical super partition from boot config.
++	std::string super_device = fs_mgr_get_super_partition_name();
++#else
+ 	int slot_number = Get_Active_Slot_Display() == "A" ? 0 : 1;
+ 	std::string super_device = fs_mgr_get_super_partition_name(slot_number);
++#endif
+ 	return "/dev/block/by-name/" + super_device;
+ }
+ 
+diff --git a/partitions.hpp b/partitions.hpp
+index ea1f80b03d9a38598dd64a243a55ef29673e302e..f97748d5fd6fbaea39d52efdd5711502dd767432 100644
+--- a/partitions.hpp
++++ b/partitions.hpp
+@@ -405,7 +405,7 @@ public:
+ 	void Get_Partition_List(string ListType, std::vector<PartitionList> *Partition_List);
+ 	int Fstab_Processed();                                                    // Indicates if the fstab has been processed or not
+ 	void Output_Storage_Fstab();                                              // Creates a /cache/recovery/storage.fstab file with a list of all potential storage locations for app use
+-	bool Enable_MTP();                                                        // Enables MTP
++	bool Enable_MTP(bool at_boot = false);                                                        // Enables MTP
+ 	void Add_All_MTP_Storage();                                               // Adds all storage objects for MTP
+ 	bool Disable_MTP();                                                       // Disables MTP
+ 	bool Add_MTP_Storage(string Mount_Point);                                 // Adds or removes an MTP Storage partition
+@@ -460,7 +460,7 @@ private:
+ 	bool Add_Remove_MTP_Storage(TWPartition* Part, int message_type);         // Adds or removes an MTP Storage partition
+ 	TWPartition* Find_Next_Storage(string Path, bool Exclude_Data_Media);
+ 	int Open_Lun_File(string Partition_Path, string Lun_File);
+-	void Post_Decrypt(const string& Block_Device);                            // Completes various post-decrypt tasks
++	bool Post_Decrypt(const string& Block_Device);                            // Completes various post-decrypt tasks
+ 	void Coldboot_Scan(std::vector<string> *sysfs_entries, const string& Path, int depth); // Scans subfolders to find matches to the paths stored in sysfs_entries so we can trigger the uevent system to "re-add" devices
+ 	void Coldboot();                                                          // Starts the scan of the /sys/block folder
+ 	bool Prepare_Empty_Folder(const std::string& Folder);                     // Creates an empty folder at Folder. If the folder already exists, the folder is deleted, then created
+diff --git a/pigz/pigz.c b/pigz/pigz.c
+index 5416bc97dbd76df77fe79d559ff86dbdd100971f..96cb64effba89d49f48cf9aa2adf1577b9425c14 100644
+--- a/pigz/pigz.c
++++ b/pigz/pigz.c
+@@ -1202,6 +1202,8 @@ local void finish_jobs(void)
+     Trace(("-- freed %d output buffers", caught));
+     caught = free_pool(&in_pool);
+     Trace(("-- freed %d input buffers", caught));
++    /* Release builds omit the diagnostics that consume these counts. */
++    (void)caught;
+     free_lock(write_first);
+     free_lock(compress_have);
+     compress_have = NULL;
+diff --git a/prebuilt/Android.bp b/prebuilt/Android.bp
+index 985c5c7560e296ff400bec7e14ed9444f7eb7863..498e7d969e8ef7c5b2bcbf97dab8bdbd1fdfcbe4 100644
+--- a/prebuilt/Android.bp
++++ b/prebuilt/Android.bp
+@@ -1,6 +1 @@
+-soong_namespace {
+-    imports: [
+-		"external/lptools",
+-		"external/se_omapi",
+-	],
+-}
++soong_namespace {}
+diff --git a/prebuilt/Android.mk b/prebuilt/Android.mk
+index 762fdcf5faa1d20684086934937f6520b482b587..9d468037ef43d05b302624e1aaa2ae15cf72246f 100644
+--- a/prebuilt/Android.mk
++++ b/prebuilt/Android.mk
+@@ -70,7 +70,6 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libm.s
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libfs_mgr.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libfscrypt.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libgsi.so
+-RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libkeyutils.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/liblogwrap.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/liblp.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libprocessgroup.so
+@@ -96,13 +95,17 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libperfetto_c.so
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore_auth
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore_cli_v2
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_SYSTEM_EXT_EXECUTABLES)/hwservicemanager
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/servicemanager
++endif
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/vold_prepare_subdirs
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/vndservicemanager
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/toybox
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/hw/android.hardware.health@2.0-service
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/hw/android.hardware.health@2.1-service
++endif
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/charger
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/ueventd
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/watchdogd
+@@ -207,6 +210,13 @@ ifeq ($(TW_INCLUDE_CRYPTO), true)
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.confirmationui-V1-ndk.so
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.security.keymint-V3-ndk.so
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.security.keymint-V4-ndk.so
++        # The A17 recovery executable and FBE libraries link these frozen AIDL backends.
++        ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++            RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.system.keystore2-V6-ndk.so
++            RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.security.keymint-V5-ndk.so
++            RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libkeymint_fake_latest.so
++            RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/lib_android_keymaster_keymint_utils_fake_latest.so
++        endif
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.frameworks.stats-V1-ndk.so
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.security.secureclock-V1-ndk.so
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libgatekeeper.so
+@@ -383,6 +393,11 @@ ifeq ($(TWRP_INCLUDE_LOGCAT), true)
+     RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/logcat
+     ifeq ($(TARGET_USES_LOGD), true)
+         RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/logd
++        ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++            # Keep the platform logd and its A17 runtime dependencies together in Recovery.
++            RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/liburingutils.so
++            RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/logd_flags_c_lib.so
++        endif
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libsysutils.so
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libnl.so
+     endif
+@@ -393,12 +408,16 @@ endif
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libvndksupport.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libhidlbase.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libhidltransport.so
+-RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.frameworks.stats@1.0.so
++# The A17 native vold and Recovery sources have no legacy stats HIDL client.
++# Keep the current AIDL stats dependency above for modules that actually use it.
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libziparchive.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libext2_blkid.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libext2_quota.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libhidl-gen-utils.so
++# A17's Recovery servicemanager requires the Recovery-specific VINTF exports.
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libvintf.so
++endif
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libtinyxml2.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hidl.token@1.0.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.vibrator@1.0.so
+@@ -408,11 +427,8 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.vibrator-V1-cpp.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.vibrator-V2-cpp.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.vibrator-V2-ndk.so
+-RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.health-V3-ndk.so
++RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.health-V5-ndk.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.health-translate-ndk.so
+-ifneq ($(wildcard system/core/libkeyutils/Android.bp),)
+-	RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libkeyutils.so
+-endif
+ ifeq ($(TARGET_ARCH), arm64)
+ 	RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libclang_rt.ubsan_standalone-aarch64-android.so
+ endif
+@@ -464,6 +480,9 @@ TARGET_LIBRARY_RELINK_FILES := $(notdir $(RECOVERY_LIBRARY_SOURCE_FILES))
+ TARGET_BASE_LIBRARY_RELINK_MODULES := $(basename $(TARGET_LIBRARY_RELINK_FILES))
+ TARGET_RELINK_LIBRARY_MODULES :=  $(filter-out libdexfile, $(TARGET_BASE_LIBRARY_RELINK_MODULES))
+ LOCAL_REQUIRED_MODULES += $(TARGET_RELINK_LIBRARY_MODULES)
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++LOCAL_REQUIRED_MODULES += libvintf.recovery
++endif
+ include $(BUILD_PHONY_PACKAGE)
+ 
+ 
+@@ -475,6 +494,10 @@ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/
+ LOCAL_POST_INSTALL_CMD += $(RELINK) $(TARGET_RECOVERY_ROOT_OUT)/system/bin $(RECOVERY_BINARY_SOURCE_FILES)
+ TARGET_BINARY_RELINK_FILES := $(filter-out bu, $(notdir $(RECOVERY_BINARY_SOURCE_FILES)))
+ LOCAL_REQUIRED_MODULES += $(TARGET_BINARY_RELINK_FILES)
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++    # Required modules ensure install order but do not invalidate the staged copy.
++    LOCAL_ADDITIONAL_DEPENDENCIES += $(TARGET_OUT_EXECUTABLES)/keystore2
++endif
+ include $(BUILD_PHONY_PACKAGE)
+ 
+ include $(CLEAR_VARS)
+@@ -553,6 +576,8 @@ ifeq ($(TW_INCLUDE_7ZA), true)
+     include $(BUILD_PREBUILT)
+ endif
+ 
++# The independent A17 candidate does not bundle the optional Android app installer.
++ifneq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
+ #TWRP App "placeholder"
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := me.twrp.twrpapp.apk
+@@ -570,6 +595,7 @@ LOCAL_MODULE_CLASS := EXECUTABLES
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/bin
+ LOCAL_SRC_FILES := $(LOCAL_MODULE)
+ include $(BUILD_PREBUILT)
++endif
+ 
+ ifneq (,$(filter $(TW_INCLUDE_REPACKTOOLS) $(TW_INCLUDE_RESETPROP) $(TW_INCLUDE_LIBRESETPROP), true))
+     ifeq ($(wildcard external/magisk-prebuilt/Android.mk),)
+diff --git a/recovery_main.cpp b/recovery_main.cpp
+index cabca2e378e9a57772c97cf38e7bf6aa09f8eaab..023ff7142ecf468de8773ba509f1a0db66d8599a 100644
+--- a/recovery_main.cpp
++++ b/recovery_main.cpp
+@@ -61,6 +61,7 @@
+ #include "recovery_ui/ui.h"
+ #include "recovery_utils/logging.h"
+ #include "recovery_utils/roots.h"
++#include "sehandle.h"
+ 
+ namespace fs = std::filesystem;
+ 
+@@ -483,7 +484,7 @@ int main(int argc, char** argv) {
+   LOG(INFO) << "Starting recovery (pid " << getpid() << ") on " << ctime(&start);
+   LOG(INFO) << "locale is [" << locale << "]";
+ 
+-  auto sehandle = selinux_android_file_context_handle();
++  sehandle = selinux_android_file_context_handle();
+   selinux_android_set_sehandle(sehandle);
+   if (!sehandle) {
+     ui->Print("Warning: No file_contexts\n");
+diff --git a/recovery_utils/Android.bp b/recovery_utils/Android.bp
+index b0831ea1ad0f8e26d23ee810cf016e6abeef789f..f7c72e664cc0287b5774857bdc12c2b063e33f1d 100644
+--- a/recovery_utils/Android.bp
++++ b/recovery_utils/Android.bp
+@@ -79,11 +79,11 @@ cc_library_static {
+ 
+     shared_libs: [
+         // The following cannot be placed in librecovery_utils_defaults,
+-        // because at the time of writing, android.hardware.health-V4-ndk.so
++        // because at the time of writing, android.hardware.health-V5-ndk.so
+         // is not installed to the system image yet. (It is installed
+         // to the recovery ramdisk.) Hence, minadbd_test must link to it
+         // statically.
+-        "android.hardware.health-V4-ndk",
++        "android.hardware.health-V5-ndk",
+     ],
+ 
+     export_include_dirs: [
+diff --git a/tb371fc17/boot_phase.h b/tb371fc17/boot_phase.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b207b924fdc5228799c7582c3fce840d4fde607
+--- /dev/null
++++ b/tb371fc17/boot_phase.h
+@@ -0,0 +1,32 @@
++#pragma once
++
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++#include "recovery/MetadataMountTrace.h"
++#endif
++
++namespace tb371fc17 {
++// Number of bright boxes shown beneath the splash, from left to right.
++enum class BootPhase {
++	kPartitionSetup = 1, // Partition setup after splash and input init
++	kDataPartition = 2, // Initial /data partition setup
++	kSystemSetup = 3, // Block unlock, system/vendor mounts, and settings storage
++	kDecryptData = 4, // Decrypt_Data entry
++	kMetadataMount = 5, // Mount existing metadata-encrypted /data
++	kDeviceEncryptedKeys = 6, // Load file-based encryption device keys (DE)
++	kBaseResources = 7, // Load built-in GUI resources
++	kStartupPreparation = 8, // Prepare recovery mode after resource loading
++	kRecoveryMode = 9, // Run recovery startup script and preparation
++	kDecryptPage = 10, // Start the unlock page if needed
++	kCustomResources = 11, // Load custom UI resources and recovery settings
++	kMainUi = 12, // Enter the normal UI
++};
++
++#ifdef OF_TB371FC_A17_VISIBLE_BOOT_PHASES
++void ShowBootPhase(BootPhase phase);
++#else
++inline void ShowBootPhase(BootPhase) {}
++#endif
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++void ShowMetadataMountStep(android::vold::MetadataMountStep step);
++#endif
++}  // namespace tb371fc17
+diff --git a/tb371fc17/crypto.mk b/tb371fc17/crypto.mk
+new file mode 100644
+index 0000000000000000000000000000000000000000..aed16fd92d3c30f33cf13b3b7675640608eae444
+--- /dev/null
++++ b/tb371fc17/crypto.mk
+@@ -0,0 +1,67 @@
++# Recovery-only adapters for the pinned TWRP source used by TB371FC.
++# Native Android 17 vold sources and Binder service implementations remain in libvold.
++# This is included by the existing Recovery Android.mk.  A17 keeps native
++# system/vold exclusively in Soong; only Recovery's private adapter uses Make.
++LOCAL_PATH := system/vold/recovery
++
++ifeq ($(TARGET_DEVICE),TB371FC)
++ifeq ($(TW_INCLUDE_CRYPTO),true)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := libkeystoreinfo
++LOCAL_MODULE_TAGS := optional
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/lib64
++LOCAL_SRC_FILES := KeystoreInfo.cpp
++LOCAL_C_INCLUDES := external/sqlite/dist system/core/libcutils/include
++LOCAL_EXPORT_C_INCLUDE_DIRS := $(LOCAL_PATH) system/core/libcutils/include
++LOCAL_SHARED_LIBRARIES := libsqlite.recovery
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-GPL-3.0-or-later
++LOCAL_LICENSE_CONDITIONS := restricted
++include $(BUILD_SHARED_LIBRARY)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := libtwrp_vold_crypto
++LOCAL_MODULE_TAGS := optional
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/lib64
++LOCAL_SRC_FILES := Decrypt.cpp HashPassword.cpp Weaver1.cpp fscrypt_policy.cpp
++LOCAL_C_INCLUDES := system/vold system/core/gatekeeperd/include \
++    external/scrypt/lib/crypto external/scrypt/lib/util
++LOCAL_EXPORT_C_INCLUDE_DIRS := $(LOCAL_PATH) system/vold
++LOCAL_CPPFLAGS := -Wall -Wextra -Wno-unused-parameter
++ifeq ($(TW_USE_FSCRYPT_POLICY),1)
++LOCAL_CPPFLAGS += -DUSE_FSCRYPT_POLICY_V1
++else
++LOCAL_CPPFLAGS += -DUSE_FSCRYPT_POLICY_V2
++endif
++# One shared object owns native vold's policy state for both Recovery and libtar.
++LOCAL_STATIC_LIBRARIES := libvold libscrypt_static libasync_safe \
++    android.security.maintenance-ndk libavb libbootloader_message libdm \
++    libext2_uuid libfec libfs_avb libfs_mgr libvold_binder \
++    android.system.vold-V1-cpp libcasefoldingremover vold_flags_c_lib
++LOCAL_SHARED_LIBRARIES := \
++    android.hardware.confirmationui@1.0 \
++    android.hardware.gatekeeper-V1-ndk \
++    android.hardware.gatekeeper@1.0 \
++    android.hardware.keymaster@4.1 \
++    android.hardware.weaver@1.0 \
++    android.hardware.weaver-V2-ndk \
++    android.security.apc-ndk \
++    android.security.authorization-ndk \
++    android.system.keystore2-V6-ndk \
++    lib_android_keymaster_keymint_utils \
++    libbase libbinder libbinder_ndk libcrypto libcutils \
++    libfscrypt libgatekeeper_aidl libhidlbase libkeymaster4_1support \
++    libkeymint_support libkeystoreinfo liblog libutils \
++    android.hardware.boot@1.0 android.hardware.boot-V1-ndk \
++    libboot_control_client libcrypto_utils libext4_utils libf2fs_sparseblock \
++    libfec_rs libgsi libhardware libhardware_legacy libincfs liblogwrap \
++    libselinux libsysutils server_configurable_flags
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-Apache-2.0 \
++    SPDX-license-identifier-GPL-3.0-or-later
++LOCAL_LICENSE_CONDITIONS := notice restricted
++include $(BUILD_SHARED_LIBRARY)
++
++endif
++endif
+diff --git a/tb371fc17/keystore_boot_probe.cpp b/tb371fc17/keystore_boot_probe.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..83e7358bab80a8aecf7c44c2724e43c743df4d61
+--- /dev/null
++++ b/tb371fc17/keystore_boot_probe.cpp
+@@ -0,0 +1,344 @@
++#include "keystore_boot_probe.h"
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <chrono>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <thread>
++#include <vector>
++
++#include <fcntl.h>
++#include <linux/types.h>
++#include <pthread.h>
++#include <sys/klog.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include <android-base/properties.h>
++#include <android-base/unique_fd.h>
++#define LOG_TAG "tb371fc_keystore_probe"
++#include <log/log.h>
++#include <log/log_read.h>
++#include <log/logprint.h>
++#include "minuitwrp/minui.h"
++#include "minuitwrp/truetype.hpp"
++
++namespace tb371fc17 {
++namespace {
++using namespace std::chrono_literals;
++std::mutex screen_mutex;
++bool waiting_for_keystore = false;
++bool snapshot_started = false;
++
++std::string Property(std::string_view name) {
++    std::string value = android::base::GetProperty(std::string(name), "-");
++    if (value.size() > 16 || value.find_first_not_of(
++            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._") != std::string::npos) {
++        return "?";
++    }
++    return value;
++}
++
++const char* CharDevice(const char* path) {
++    struct stat info{};
++    return stat(path, &info) == 0 && S_ISCHR(info.st_mode) ? "yes" : "no";
++}
++
++const char* PrepdecryptEvidence() {
++    android::base::unique_fd fd(open("/tmp/recovery.log", O_RDONLY | O_CLOEXEC | O_NONBLOCK));
++    if (!fd.ok()) return "log unavailable";
++    const off_t end = lseek(fd.get(), 0, SEEK_END);
++    if (end <= 0) return "no report";
++    std::array<char, 16384> buffer{};
++    const off_t start = std::max<off_t>(0, end - static_cast<off_t>(buffer.size()));
++    const ssize_t bytes = pread(fd.get(), buffer.data(), buffer.size(), start);
++    if (bytes <= 0) return "no report";
++    const std::string_view view(buffer.data(), bytes);
++    if (view.find("prepdecrypt::Script complete.") != view.npos) return "completed";
++    if (view.find("prepdecrypt::Missing TB371FC A17 build metadata") != view.npos) return "build metadata missing";
++    if (view.find("prepdecrypt::Unknown decryption type") != view.npos) return "crypto type missing at entry";
++    if (view.find("prepdecrypt::Running prepdecrypt") != view.npos) return "started";
++    return "no report";
++}
++
++struct BootErrors {
++    const char* hwbinder = "-";
++    const char* qsee = "-";
++    const char* keymaster = "-";
++    const char* keystore = "-";
++    bool log_read = false;
++};
++
++void ObserveLog(const AndroidLogEntry& entry, BootErrors* errors) {
++    if (!entry.message || !entry.tag) return;
++    const std::string_view tag(entry.tag, entry.tagLen);
++    const std::string_view text(entry.message, entry.messageLen);
++    const auto contains = [text](std::string_view pattern) { return text.find(pattern) != text.npos; };
++    if (tag == "hwservicemanager") {
++        if (contains("HIDL is not supported")) errors->hwbinder = "HIDL transport missing";
++        else if (contains("Failed to set") && contains("hwservicemanager.ready")) errors->hwbinder = "ready property rejected";
++        else if (contains("Failed to register hwservicemanager")) errors->hwbinder = "self-registration failed";
++    }
++    if (contains("RPMB_INIT failed")) errors->qsee = "RPMB init failed";
++    else if (contains("SSD_INIT failed")) errors->qsee = "SSD init failed";
++    else if (contains("qseecomd permission reset failed")) errors->qsee = "credential setup failed";
++    else if (contains("QSEECOM DAEMON RUNNING")) errors->qsee = "daemon running";
++    if (contains("Could not register service for Keymaster 4.1")) errors->keymaster = "registration failed";
++    else if (contains("Failed to open /dev/qseecom")) errors->keymaster = "qseecom device open failed";
++    if (tag == "keystore2") {
++        if (contains("Failed to register service android.system.keystore2.IKeystoreService/default")) {
++            errors->keystore = "Binder registration failed";
++        } else if (contains("Failed to construct mandatory security level TEE")) {
++            errors->keystore = "TEE backend unavailable";
++        } else if (contains("Trying to connect to compat service") || contains("Trying to get Legacy wrapper")) {
++            errors->keystore = "Keymaster compatibility lookup failed";
++        } else if (contains("Error setting sqlite log callback")) {
++            errors->keystore = "SQLite initialization failed";
++        } else if (contains("Successfully registered Keystore 2.0 service")) {
++            errors->keystore = "registered";
++        } else if (contains("Keystore2 is starting") && errors->keystore[0] == '-') {
++            errors->keystore = "started";
++        }
++    }
++}
++
++BootErrors ReadBootErrors() {
++    BootErrors result;
++    std::unique_ptr<logger_list, decltype(&android_logger_list_free)> logs(
++        android_logger_list_alloc(ANDROID_LOG_NONBLOCK, 2000, 0), android_logger_list_free);
++    if (!logs) return result;
++    if (!android_logger_open(logs.get(), LOG_ID_MAIN) || !android_logger_open(logs.get(), LOG_ID_SYSTEM)) return result;
++    log_msg record{};
++    const auto deadline = std::chrono::steady_clock::now() + 700ms;
++    while (std::chrono::steady_clock::now() < deadline) {
++        const int bytes = android_logger_list_read(logs.get(), &record);
++        if (bytes <= 0) break;
++        result.log_read = true;
++        AndroidLogEntry entry{};
++        if (android_log_processLogBuffer(&record.entry, &entry) >= 0) ObserveLog(entry, &result);
++    }
++    return result;
++}
++
++struct KernelEvidence {
++    std::string keymaster = "no init event";
++    std::string logd = "no init event";
++    std::string read_status = "read";
++};
++
++std::string InitServiceEvent(std::string_view line, std::string_view service) {
++    if (line.find("init: ") == line.npos || line.find(service) == line.npos) return {};
++    if (line.find("cannot execv(") != line.npos) {
++        if (line.find("Permission denied") != line.npos) return "exec permission denied";
++        if (line.find("No such file") != line.npos) return "exec path/interpreter missing";
++        return "exec failed";
++    }
++    if (line.find("Could not start service") != line.npos) {
++        if (line.find("Cannot find") != line.npos) return "init could not find executable";
++        return "init start failed";
++    }
++    if (line.find("cannot setexeccon") != line.npos) return "SELinux transition failed";
++    constexpr std::string_view exit_text = "exited with status ";
++    if (const auto position = line.find(exit_text); position != line.npos) {
++        const auto status = line.substr(position + exit_text.size());
++        return "exit " + std::string(status.substr(0, status.find_first_not_of("0123456789")));
++    }
++    if (const auto position = line.find(" received "); position != line.npos) {
++        const auto reason = line.substr(position + sizeof(" received ") - 1);
++        const auto signal = reason.substr(0, reason.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-"));
++        return "signal " + std::string(signal.substr(0, 35));
++    }
++    if (line.find(" has pid ") != line.npos) return "started";
++    return {};
++}
++
++KernelEvidence ReadKernelEvidence() {
++    KernelEvidence evidence;
++    const int size = klogctl(KLOG_SIZE_BUFFER, nullptr, 0);
++    if (size <= 0) {
++        evidence.read_status = "size errno " + std::to_string(errno);
++        return evidence;
++    }
++    constexpr int max_bytes = 4 * 1024 * 1024;
++    std::vector<char> data(std::min(size, max_bytes));
++    const int bytes = klogctl(KLOG_READ_ALL, data.data(), static_cast<int>(data.size()));
++    if (bytes < 0) {
++        evidence.read_status = "read errno " + std::to_string(errno);
++        return evidence;
++    }
++    std::string_view lines(data.data(), bytes);
++    while (!lines.empty()) {
++        const size_t end = lines.find('\n');
++        const auto line = lines.substr(0, end);
++        auto km = InitServiceEvent(line, "'keymaster-4-1-qti'");
++        if (km.empty()) km = InitServiceEvent(line, "/system/bin/android.hardware.keymaster@4.1-service-qti");
++        if (!km.empty()) evidence.keymaster = km;
++        const auto logd = InitServiceEvent(line, "'logd'");
++        if (!logd.empty()) evidence.logd = logd;
++        if (end == lines.npos) break;
++        lines.remove_prefix(end + 1);
++    }
++    return evidence;
++}
++
++// Summarize recognized failures before rendering any bounded excerpt.
++std::string DescribeStderr(std::string_view output) {
++    const auto linker = output.find("CANNOT LINK EXECUTABLE");
++    if (linker != output.npos) {
++        const auto line = output.substr(linker, output.find('\n', linker) - linker);
++        for (const auto prefix : {std::string_view("library \""), std::string_view("symbol \"")}) {
++            const auto start = line.find(prefix);
++            if (start == line.npos) continue;
++            const auto tail = line.substr(start + prefix.size());
++            const auto end = tail.find('"');
++            if (end == tail.npos) continue;
++            const auto name = tail.substr(0, std::min<size_t>(end, 80));
++            if (name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._@/-+$") == name.npos) {
++                return (prefix.front() == 'l' ? "link library " : "link symbol ") + std::string(name);
++            }
++        }
++        return "linker rejected executable";
++    }
++    if (output.find("CANNOT EXECUTE") != output.npos || output.find("Permission denied") != output.npos) return "exec denied";
++    if (output.find("No such file or directory") != output.npos) return "file or interpreter absent";
++    if (output.find("Abort message:") != output.npos) return "native abort";
++    return output.empty() ? "empty" : "unclassified output";
++}
++
++// Only compiled-process startup stderr is sampled. Keep the excerpt screen-only.
++std::vector<std::string> StderrExcerpt(std::string_view output) {
++    constexpr size_t kMaxLines = 3;
++    constexpr size_t kMaxColumns = 130;
++    std::vector<std::string> lines;
++    while (!output.empty() && lines.size() < kMaxLines) {
++        const size_t newline = output.find('\n');
++        auto row = output.substr(0, newline);
++        row.remove_prefix(std::min(row.size(), row.find_first_not_of(" \t\r")));
++        std::string printable;
++        const auto is_token = [](unsigned char c) {
++            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++                   (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+' || c == '/';
++        };
++        for (size_t i = 0; i < row.size() && printable.size() < kMaxColumns;) {
++            const unsigned char c = row[i];
++            if (is_token(c)) {
++                size_t end = i + 1;
++                while (end < row.size() && is_token(row[end])) ++end;
++                const auto token = row.substr(i, end - i);
++                if (token.size() > 40 && token.find('/') == token.npos) printable += "[long token]";
++                else printable.append(token.substr(0, kMaxColumns - printable.size()));
++                i = end;
++            } else {
++                if (c >= 32 && c <= 126) printable.push_back(c);
++                else if (c == '\t') printable.push_back(' ');
++                else if (c != '\r') printable.push_back('?');
++                ++i;
++            }
++        }
++        if (!printable.empty()) lines.emplace_back("KM> " + printable.substr(0, kMaxColumns));
++        if (newline == output.npos) break;
++        output.remove_prefix(newline + 1);
++    }
++    return lines;
++}
++
++std::string ServiceStderr(const char* path, std::vector<std::string>* excerpt = nullptr) {
++    android::base::unique_fd fd(open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
++    if (!fd.ok()) return "unavailable errno " + std::to_string(errno);
++    struct stat st{};
++    if (fstat(fd.get(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != 0) return "invalid diagnostic file";
++    std::array<char, 8192> data{};
++    const ssize_t bytes = pread(fd.get(), data.data(), data.size(), 0);
++    if (bytes < 0) return "read errno " + std::to_string(errno);
++    const std::string_view output(data.data(), bytes);
++    auto summary = DescribeStderr(output);
++    if (excerpt && (summary == "unclassified output" || summary == "linker rejected executable")) {
++        *excerpt = StderrExcerpt(output);
++    }
++    return summary;
++}
++
++std::vector<std::string> ReadSnapshot() {
++    std::vector<std::string> lines{
++        "0047  Keymaster stderr excerpt",
++        std::string("nodes: binder ") + CharDevice("/dev/binder") + "  hwbinder " + CharDevice("/dev/hwbinder") +
++            "  qseecom " + CharDevice("/dev/qseecom"),
++        "services: sm " + Property("init.svc.servicemanager") + "  hwsm " + Property("init.svc.hwservicemanager") +
++            "  ks2 " + Property("init.svc.keystore2"),
++        "crypto: type " + Property("ro.crypto.type") + "  ready " + Property("crypto.ready") +
++            "  hwsm " + Property("hwservicemanager.ready") + "  disabled " + Property("hwservicemanager.disabled"),
++        "qsee " + Property("init.svc.qseecomd") + "  listeners " + Property("vendor.sys.listeners.registered") +
++            "  km " + Property("init.svc.keymaster-4-1-qti") + "  version " + Property("keymaster_ver"),
++        std::string("prepdecrypt: ") + PrepdecryptEvidence(),
++    };
++    const BootErrors errors = ReadBootErrors();
++    lines.emplace_back(std::string("logs: ") + (errors.log_read ? "read" : "unavailable") +
++                       "  hwsm: " + errors.hwbinder + "  qsee: " + errors.qsee);
++    lines.emplace_back(std::string("Keymaster: ") + errors.keymaster + "  Keystore2: " + errors.keystore);
++    const auto kernel = ReadKernelEvidence();
++    lines.emplace_back("km boottime " + Property("ro.boottime.keymaster-4-1-qti") +
++                       "  logd " + Property("init.svc.logd") + "  kernel " + kernel.read_status);
++    lines.emplace_back("init keymaster: " + kernel.keymaster + "  init logd: " + kernel.logd);
++    std::vector<std::string> km_excerpt;
++    lines.emplace_back("KM stderr: " + ServiceStderr("/dev/.tb371fc-diag-keymaster.stderr", &km_excerpt));
++    lines.emplace_back("logd stderr: " + ServiceStderr("/dev/.tb371fc-diag-logd.stderr"));
++    lines.insert(lines.end(), km_excerpt.begin(), km_excerpt.end());
++    return lines;
++}
++
++void DrawSnapshot(const std::vector<std::string>& lines) {
++    const int width = gr_fb_width();
++    const int height = gr_fb_height();
++    const int margin = width / 38;
++    const int row_height = std::min(height / 30, width / 36);
++    const int rows = static_cast<int>(lines.size()) + 1;
++    const int top = height - 4 * (width / 24) - row_height * rows;
++    if (row_height < 22 || top < 0) return;
++    void* font = twrpTruetype::gr_ttf_loadFont("/twres/fonts/Roboto-Regular.ttf", row_height * 2 / 3, 72);
++    if (!font) return;
++    gr_noclip();
++    gr_color(0, 0, 0, 255);
++    gr_fill(margin, top, width - 2 * margin, row_height * rows);
++    gr_color(255, 255, 255, 255);
++    for (size_t i = 0; i < lines.size(); ++i) {
++        gr_textEx_scaleW(2 * margin, top + static_cast<int>(i) * row_height + row_height / 3,
++                         lines[i].c_str(), font, width - 4 * margin, TOP_LEFT, 1);
++    }
++    gr_flip();
++    twrpTruetype::gr_ttf_freeFont(font);
++}
++
++void* CollectOnce(void*) {
++    std::this_thread::sleep_for(8s);
++    {
++        const std::lock_guard<std::mutex> lock(screen_mutex);
++        if (!waiting_for_keystore) return nullptr;
++    }
++    const auto lines = ReadSnapshot();
++    const std::lock_guard<std::mutex> lock(screen_mutex);
++    if (!waiting_for_keystore) return nullptr;
++    for (const auto& line : lines) {
++        if (line.compare(0, 4, "KM> ") != 0) ALOGI("%s", line.c_str());
++    }
++#ifndef TB371FC_A17_FOX_STORAGE_TEST
++    DrawSnapshot(lines);
++#endif
++    return nullptr;
++}
++}  // namespace
++
++std::mutex& KeystoreProbeScreenMutex() { return screen_mutex; }
++
++void SetKeystoreProbeWaiting(bool waiting) {
++    waiting_for_keystore = waiting;
++    if (!waiting || snapshot_started) return;
++    pthread_t thread;
++    if (pthread_create(&thread, nullptr, CollectOnce, nullptr) == 0) {
++        snapshot_started = true;
++        pthread_detach(thread);
++    }
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/keystore_boot_probe.h b/tb371fc17/keystore_boot_probe.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..66b043659a0f49ea04d694ddcc28046f19f2fcc1
+--- /dev/null
++++ b/tb371fc17/keystore_boot_probe.h
+@@ -0,0 +1,10 @@
++#pragma once
++
++#include <mutex>
++
++namespace tb371fc17 {
++// Both the startup marker and the timeout snapshot use the same framebuffer lock.
++std::mutex& KeystoreProbeScreenMutex();
++// Called only while holding KeystoreProbeScreenMutex().
++void SetKeystoreProbeWaiting(bool waiting);
++}  // namespace tb371fc17
+diff --git a/tb371fc17/metadata_mount.cpp b/tb371fc17/metadata_mount.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9735d0bbd33d075243ccfbeea0ae45157bf06fb
+--- /dev/null
++++ b/tb371fc17/metadata_mount.cpp
+@@ -0,0 +1,520 @@
++#include "metadata_mount.h"
++#include "mount_contract.h"
++#include "mount_transaction.h"
++
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/fs.h>
++#include <stdlib.h>
++#include <sys/ioctl.h>
++#include <sys/stat.h>
++#include <sys/mount.h>
++#include <sys/statvfs.h>
++#include <sys/sysmacros.h>
++#include <unistd.h>
++
++#include <fstream>
++#include <memory>
++#include <mutex>
++#include <utility>
++#include <android-base/logging.h>
++#include <android-base/unique_fd.h>
++#include <fstab/fstab.h>
++#include <libdm/dm.h>
++#include "MetadataCrypt.h"
++#include "recovery/MetadataMountTrace.h"
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++#include "boot_phase.h"
++#include "gui/gui.h"
++#endif
++#include "VoldUtil.h"
++#ifdef TB371FC_A17_KEY_BEGIN_PROBE
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <thread>
++#include <linux/input.h>
++#include <android-base/properties.h>
++#include <fs_mgr/file_wait.h>
++#include "bootloader_message/include/bootloader_message/bootloader_message.h"
++#include "minuitwrp/minui.h"
++#include "minuitwrp/truetype.hpp"
++#include "recovery/MetadataKeyBeginProbe.h"
++#endif
++
++namespace tb371fc17 {
++namespace {
++using android::fs_mgr::Fstab;
++using android::fs_mgr::FstabEntry;
++using android::vold::MetadataMountStep;
++using android::vold::TraceMetadataMount;
++
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++const char* mount_failure = nullptr;
++
++void ReportMountStep(MetadataMountStep step) {
++    switch (step) {
++        case MetadataMountStep::kMetadataKeyReadFailed:
++            mount_failure = "reading or decrypting the existing metadata key";
++            return;
++        case MetadataMountStep::kWrappedKeyPreparationFailed:
++            mount_failure = "preparing the hardware-wrapped key";
++            return;
++        case MetadataMountStep::kDefaultKeyTableFailed:
++            mount_failure = "loading the dm-default-key table";
++            return;
++        case MetadataMountStep::kDefaultKeyNodeMissing:
++            mount_failure = "waiting for the dm-default-key node";
++            return;
++        case MetadataMountStep::kFsckContextFailed:
++            mount_failure = "setting or clearing the fsck execution context";
++            return;
++        case MetadataMountStep::kF2fsMountFailed:
++            mount_failure = "mounting F2FS through fs_mgr";
++            return;
++        default:
++            ShowMetadataMountStep(step);
++    }
++}
++#endif
++
++bool Reject(const char* step) {
++    LOG(ERROR) << "TB371FC metadata mount: " << step;
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++    if (mount_failure) {
++        gui_print("TB371FC /data failed while %s.\n", mount_failure);
++    }
++    gui_print("TB371FC /data: %s.\n", step);
++#endif
++    return false;
++}
++Id AsId(dev_t n) { return {static_cast<unsigned>(major(n)), static_cast<unsigned>(minor(n))}; }
++bool BlockId(const std::string& path, Id* id) {
++    struct stat s{};
++    if (stat(path.c_str(), &s) || !S_ISBLK(s.st_mode)) return false;
++    *id = AsId(s.st_rdev);
++    return true;
++}
++bool DirectoryId(const std::string& path, Id* id) {
++    struct stat s{};
++    if (lstat(path.c_str(), &s) || !S_ISDIR(s.st_mode)) return false;
++    *id = AsId(s.st_dev);
++    return true;
++}
++bool MountEntry(const std::string& path, Mount* entry, bool* present) {
++    std::ifstream in("/proc/self/mountinfo");
++    return in.is_open() && FindMount(in, path, entry, present);
++}
++bool MatchesMetadata(Id meta) {
++    Mount m;
++    bool present = false;
++    Id fs{}, src{};
++    if (!MountEntry("/metadata", &m, &present) || !present || !DirectoryId("/metadata",&fs) ||
++        !BlockId(m.source,&src) || !MatchMount(m,"ext4",meta,fs,src)) return false;
++    // Check directories, never read a key. openat/O_NOFOLLOW keeps a symlink
++    // from sending vold into another tree or invoking factory-initialization handling.
++    android::base::unique_fd fd(open("/metadata", O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW));
++    for (const char* part : {"vold","metadata_encryption","key"}) {
++        if (fd.get() < 0) return false;
++        fd.reset(openat(fd.get(),part,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW));
++        struct stat s{};
++        if (fd.get() < 0 || fstat(fd.get(),&s) || AsId(s.st_dev) != meta) return false;
++    }
++    return true;
++}
++bool ReadSlaves(Id dm, std::vector<Id>* out) {
++    const std::string path = "/sys/dev/block/" + std::to_string(dm.maj) + ":" +
++                             std::to_string(dm.min) + "/slaves";
++    struct Close { void operator()(DIR* d) const { closedir(d); } };
++    std::unique_ptr<DIR, Close> dir(opendir(path.c_str()));
++    if (!dir) return false;
++    for (;;) {
++        errno = 0;
++        const auto* e = readdir(dir.get());
++        if (!e) return errno == 0;
++        const std::string name(e->d_name);
++        if (name == "." || name == "..") continue;
++        std::ifstream d(path + "/" + name + "/dev");
++        std::string value, extra;
++        Id child{};
++        if (!(d >> value) || !ParseId(value,&child) || (d >> extra)) return false;
++        out->push_back(child);
++        if (out->size() > 1) return false;  // single raw TB371FC userdata partition
++    }
++}
++
++class RecoveryMountOperations final : public MountOperations {
++  public:
++    RecoveryMountOperations(const std::string& raw_device, const std::string& fs_type, Id raw)
++        : dm_(android::dm::DeviceMapper::Instance()), raw_device_(raw_device),
++          fs_type_(fs_type), raw_(raw) {}
++    bool MappingPresent(bool* present) override {
++        std::vector<android::dm::DeviceMapper::DmBlockDevice> devices;
++        if (!dm_.GetAvailableDevices(&devices)) return false;
++        *present = false;
++        for (const auto& device : devices)
++            if (device.name() == "userdata") *present = true;
++        return true;
++    }
++    bool CreateEmptyMapping() override { return dm_.CreateEmptyDevice("userdata"); }
++    bool Identity(MappingIdentity* identity) override {
++        dev_t number{};
++        if (!dm_.GetDeviceNumber("userdata", &number) ||
++            !dm_.GetDmDeviceUuidByName("userdata", &identity->uuid) ||
++            identity->uuid.empty()) return false;
++        identity->device = AsId(number);
++        return true;
++    }
++    bool DataPresent(bool* present) override {
++        Mount mount;
++        return MountEntry("/data", &mount, present);
++    }
++    bool InvokeVold() override {
++        const bool mounted = android::vold::fscrypt_mount_metadata_encrypted(raw_device_, "/data",
++                    false, false, fs_type_, false, {}, {}, 0);
++        TraceMetadataMount(MetadataMountStep::kVerifyOrCleanUp);
++        return mounted;
++    }
++    bool VerifyData(const MappingIdentity& identity) override {
++        Mount mount;
++        bool present = false;
++        Id map_id{}, directory{}, source{}, current_raw{};
++        std::vector<Id> slaves;
++        if (dm_.GetState("userdata") != android::dm::DmDeviceState::ACTIVE ||
++            !dm_.GetDmDevicePathByName("userdata", &mapped_path) ||
++            !BlockId(mapped_path, &map_id) || map_id != identity.device ||
++            !BlockId(raw_device_, &current_raw) || current_raw != raw_ ||
++            !MountEntry("/data", &mount, &present) || !present ||
++            !DirectoryId("/data", &directory) || !BlockId(mount.source, &source) ||
++            !ReadSlaves(map_id, &slaves)) return false;
++        return MatchesData(mount, map_id, directory, source, raw_, slaves);
++    }
++    bool UnmountData() override { return umount("/data") == 0; }
++    bool DeleteMapping() override {
++        return dm_.DeleteDevice("userdata", std::chrono::milliseconds(3000));
++    }
++    std::string mapped_path;
++  private:
++    android::dm::DeviceMapper& dm_;
++    const std::string raw_device_;
++    const std::string fs_type_;
++    Id raw_;
++};
++
++std::mutex mount_mutex;
++bool residual_failure = false;
++#ifdef TB371FC_A17_KEY_BEGIN_PROBE
++using namespace std::chrono_literals;
++using android::base::SetProperty;
++
++#ifdef TB371FC_A17_KEYMINT_VERSION_PROBE
++std::string RunVersionCheck() {
++    using namespace android::vold;
++    Mount mount_info;
++    bool present = false;
++    if (!MountEntry("/data", &mount_info, &present) || present ||
++        !MountEntry("/metadata", &mount_info, &present) || present ||
++        !SetProperty("keymaster_ver", "4.1") || !SetProperty("ro.crypto.type", "file") ||
++        !SetProperty("ro.crypto.state", "encrypted")) {
++        return "STOP: mount/service preflight failed";
++    }
++    KeyMintVersionProfile profile;
++    int status = kProbeServiceNotReady;
++    const auto deadline = std::chrono::steady_clock::now() + 15s;
++    do {
++        status = ProbeSyntheticKeyMintVersion(&profile);
++        if (status != kProbeServiceNotReady) break;
++        std::this_thread::sleep_for(250ms);
++    } while (std::chrono::steady_clock::now() < deadline);
++    if (status != 0) return "Synthetic generateKey status: " + std::to_string(status);
++    const auto field = [](int value) {
++        if (value == -1) return std::string("n/a");
++        if (value == -2) return std::string("conflict");
++        return std::to_string(value);
++    };
++    return "TEE OS " + field(profile.os) + " | SPL " + field(profile.os_patch) +
++        " | vendor " + field(profile.vendor_patch) + " | boot " + field(profile.boot_patch);
++}
++#else
++#if defined(TB371FC_A17_KEY_VERIFY_FINISH) || defined(TB371FC_A17_DATA_RO_PROBE)
++constexpr bool kVerifyFinish = true;
++#else
++constexpr bool kVerifyFinish = false;
++#endif
++#ifdef TB371FC_A17_DATA_RO_PROBE
++const char* read_only_failure = nullptr;
++
++void ReportReadOnlyStep(MetadataMountStep step) {
++    if (step == MetadataMountStep::kWrappedKeyPreparationFailed) {
++        read_only_failure = "STOP: wrapped key conversion failed";
++    } else if (step == MetadataMountStep::kDefaultKeyNodeMissing) {
++        read_only_failure = "STOP: default-key device node unavailable";
++    }
++}
++
++std::string MountReadOnlyProbe(const android::vold::KeyBuffer& wrapped, Id raw) {
++    auto& dm = android::dm::DeviceMapper::Instance();
++    RecoveryMountOperations ops(kRaw, "f2fs", raw);
++    bool present = false;
++    if (!ops.MappingPresent(&present) || present || !ops.DataPresent(&present) || present ||
++        !ops.CreateEmptyMapping()) return "STOP: could not create a clean userdata mapping";
++    MappingIdentity owned;
++    if (!ops.Identity(&owned)) return "STOP: could not confirm ownership of userdata mapping";
++
++    std::string path;
++    read_only_failure = nullptr;
++    const android::vold::ScopedMetadataMountTrace trace(ReportReadOnlyStep);
++    std::string result = "STOP: could not activate read-only default-key table";
++    if (android::vold::LoadReadOnlyMetadataMapping(kRaw, wrapped, &path)) {
++        const auto info = dm.GetDetailedInfo("userdata");
++        Id source{};
++        std::vector<Id> slaves;
++        android::base::unique_fd block(open(path.c_str(), O_RDONLY | O_CLOEXEC));
++        int block_readonly = 0;
++        if (!SameMapping(ops, owned) || !info || !info->IsReadOnly() || info->IsSuspended() ||
++            AsId(info->GetDev()) != owned.device || !BlockId(path, &source) || source != owned.device ||
++            !ReadSlaves(source, &slaves) || slaves.size() != 1 || slaves.front() != raw ||
++            block.get() < 0 || ioctl(block.get(), BLKROGET, &block_readonly) != 0 || block_readonly != 1) {
++            result = "STOP: read-only mapping provenance check failed";
++        } else if (mount(path.c_str(), "/data", "f2fs",
++                         MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC, "norecovery,inlinecrypt") != 0) {
++            result = "STOP: read-only F2FS mount failed (errno " + std::to_string(errno) + ")";
++        } else {
++            struct statvfs fs {};
++            if (ops.VerifyData(owned) && statvfs("/data", &fs) == 0 && (fs.f_flag & ST_RDONLY)) {
++#ifdef TB371FC_A17_DE_RO_PROBE
++                Fstab fstab;
++                if (!android::fs_mgr::ReadFstabFromFile("/system/etc/recovery.fstab", &fstab)) {
++                    result = "STOP: recovery fstab unavailable";
++                } else {
++                    const auto* data = android::fs_mgr::GetEntryForMountPoint(&fstab, "/data");
++                    const std::string expected = "aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0";
++                    Id fstab_raw{};
++                    if (!data || data->encryption_options != expected ||
++                        !BlockId(data->blk_device, &fstab_raw) || fstab_raw != raw) {
++                        result = "STOP: userdata fstab or encryption profile mismatch";
++                    } else {
++                        result = android::vold::ProbeReadOnlyDeviceEncryptedStorage(data->encryption_options);
++                    }
++                }
++#else
++                result = "PASS: /data mounted read-only";
++#endif
++            } else {
++                result = "STOP: /data mount identity or read-only check failed";
++            }
++        }
++    } else if (read_only_failure) {
++        result = read_only_failure;
++    }
++    if (!CleanupMount(ops, owned)) return "STOP: temporary userdata cleanup incomplete";
++    return result;
++}
++#endif
++
++std::string RunBeginCheck() {
++    using android::fs_mgr::WaitForFile;
++    using namespace android::vold;
++    Id metadata{};
++    Mount mount_info;
++    bool present = false;
++    if (!WaitForFile(kMetadata, 10s) || !BlockId(kMetadata, &metadata) ||
++        !MountEntry("/data", &mount_info, &present) || present ||
++        !MountEntry("/metadata", &mount_info, &present) || present) {
++        return "Metadata preflight failed";
++    }
++#ifdef TB371FC_A17_DATA_RO_PROBE
++    Id raw{};
++    if (!WaitForFile(kRaw, 10s) || !BlockId(kRaw, &raw) || raw == metadata) {
++        return "STOP: userdata block device not verified";
++    }
++#endif
++    // Never run fsck or replay the ext4 journal on the existing partition.
++    if (mount(kMetadata, "/metadata", "ext4", MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC,
++              "noload") != 0) return "Read-only metadata mount failed";
++
++    std::string result = "Metadata directory verification or crypto startup failed";
++    if (MatchesMetadata(metadata) && SetProperty("keymaster_ver", "4.1") &&
++        SetProperty("ro.crypto.type", "file") && SetProperty("ro.crypto.state", "encrypted")) {
++        int status = kProbeServiceNotReady;
++#ifdef TB371FC_A17_DATA_RO_PROBE
++        KeyBuffer wrapped;
++        KeyBuffer* key_output = &wrapped;
++#else
++        KeyBuffer* key_output = nullptr;
++#endif
++        const auto deadline = std::chrono::steady_clock::now() + 15s;
++        do {
++            status = android::vold::ProbeMetadataKeyBegin("/metadata/vold/metadata_encryption/key",
++                                                         kVerifyFinish, key_output);
++            if (status != kProbeServiceNotReady) break;
++            std::this_thread::sleep_for(250ms);
++        } while (std::chrono::steady_clock::now() < deadline);
++
++        if (status == 0) {
++#ifdef TB371FC_A17_DATA_RO_PROBE
++            result = MountReadOnlyProbe(wrapped, raw);
++#else
++            result = kVerifyFinish ? "PASS: metadata authenticated; output discarded"
++                                   : "PASS: Keymaster begin accepted; operation aborted";
++#endif
++        }
++        else if (status == kProbePendingUpgrade) result = "STOP: pending key upgrade; left untouched";
++        else if (status == kProbeInvalidInputs) result = "STOP: metadata inputs missing or invalid";
++        else if (status == kProbeServiceNotReady) result = "STOP: Keystore2 not ready";
++        else if (status == kProbeUnexpectedUpgrade) result = "STOP: unexpected upgraded blob; not saved";
++        else if (status == kProbeAbortFailed) result = "STOP: could not confirm Keymaster abort";
++        else result = (kVerifyFinish ? "Metadata verification returned " : "Keymaster begin returned ") +
++                      std::to_string(status);
++    }
++    if (umount("/metadata") != 0) return "STOP: read-only metadata cleanup incomplete";
++    return result;
++}
++#endif
++
++void DrawBeginReport(const std::array<std::string, 5>& lines) {
++    const int width = gr_fb_width();
++    const int height = gr_fb_height();
++    const int row = std::min(height / 12, width / 22);
++    if (row < 12) return;
++    void* font = twrpTruetype::gr_ttf_loadFont("/twres/fonts/Roboto-Regular.ttf", row * 2 / 3, 72);
++    if (!font) return;
++    gr_noclip();
++    gr_color(0, 0, 0, 255);
++    gr_fill(0, 0, width, height);
++    gr_color(255, 255, 255, 255);
++    for (size_t i = 0; i < lines.size(); ++i) {
++        gr_textEx_scaleW(row, height / 4 + static_cast<int>(i) * row, lines[i].c_str(), font,
++                         width - 2 * row, TOP_LEFT, 1);
++    }
++    gr_flip();
++    twrpTruetype::gr_ttf_freeFont(font);
++}
++#endif
++}  // namespace
++
++#ifdef TB371FC_A17_KEY_BEGIN_PROBE
++int RunMetadataKeyBeginProbe() {
++    std::string error;
++    const bool no_recovery_request = clear_bootloader_message(&error);
++    if (!no_recovery_request) LOG(ERROR) << "0054: bootloader message cleanup failed: " << error;
++#ifdef TB371FC_A17_KEYMINT_VERSION_PROBE
++    const auto result = no_recovery_request ? RunVersionCheck() : "STOP: could not clear recovery request";
++#else
++    const auto result = no_recovery_request ? RunBeginCheck() : "STOP: could not clear recovery request";
++#endif
++    const std::array<std::string, 5> lines = {
++#ifdef TB371FC_A17_KEYMINT_VERSION_PROBE
++        "0057 TB371FC synthetic Keymaster version probe",
++        "Recovery SPL: " + android::base::GetProperty("ro.build.version.security_patch", "unknown"),
++        result,
++        "No existing key read; /data and /metadata not mounted",
++#elif defined(TB371FC_A17_DE_RO_PROBE)
++        "0061 TB371FC read-only device-encrypted storage test",
++        "Recovery SPL: " + android::base::GetProperty("ro.build.version.security_patch", "unknown"),
++        result,
++        "Read-only data and metadata; no key upgrade or repair",
++#elif defined(TB371FC_A17_DATA_RO_PROBE)
++        "0060 TB371FC read-only data mount diagnostic",
++        "Recovery SPL: " + android::base::GetProperty("ro.build.version.security_patch", "unknown"),
++        result,
++        "Read-only mapping; no key upgrade or filesystem repair",
++#elif defined(TB371FC_A17_KEY_VERIFY_FINISH)
++        "0059 TB371FC metadata authentication diagnostic",
++        "Recovery SPL: " + android::base::GetProperty("ro.build.version.security_patch", "unknown"),
++        result,
++        "No key upgrade or writeback; /data not mounted",
++#else
++        "0054 TB371FC metadata key begin-only diagnostic",
++        "Recovery SPL: " + android::base::GetProperty("ro.build.version.security_patch", "unknown"),
++        result,
++        "No upgrade requested; /data not mounted",
++#endif
++        no_recovery_request ? "Short-press Power to reboot system" : "Hold Power to return to bootloader",
++    };
++    for (const auto& line : lines) LOG(INFO) << line;
++    if (gr_init() == 0) DrawBeginReport(lines);
++    ev_init();
++    for (input_event event {}; ; ) {
++        if (ev_get(&event, 1000) != 0 || event.type != EV_KEY || event.code != KEY_POWER ||
++            event.value != 0) continue;
++        SetProperty("sys.powerctl", no_recovery_request ? "reboot," : "reboot,bootloader");
++    }
++}
++#endif
++
++bool MountExistingData(const std::string& raw_device, const std::string& fs_type,
++                       const std::string& key_directory, const std::string& optional_fstab,
++                       std::string* mapped_path) {
++    if (!mapped_path) return false;
++    mapped_path->clear();
++    // Serialize this Recovery entry and its global fstab. A residual failure is
++    // sticky for this process: another attempt must not operate on unknown state.
++    std::lock_guard<std::mutex> lock(mount_mutex);
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++    mount_failure = nullptr;
++    const android::vold::ScopedMetadataMountTrace trace(ReportMountStep);
++#endif
++    TraceMetadataMount(MetadataMountStep::kValidateExistingMount);
++    if (residual_failure) return Reject("prior attempt left unverified resources; retry stopped");
++    Fstab fstab;
++    // Only fall back on genuine absence. Never ignore an invalid vendor fstab.
++    struct stat st{};
++    if (!optional_fstab.empty() && lstat(optional_fstab.c_str(),&st) == 0) {
++        if (!S_ISREG(st.st_mode) || !android::fs_mgr::ReadFstabFromFile(optional_fstab,&fstab))
++            return Reject("selected fstab is invalid");
++    } else {
++        if (!optional_fstab.empty() && errno != ENOENT) return Reject("selected fstab inaccessible");
++        if (!android::fs_mgr::ReadDefaultFstab(&fstab)) return Reject("no default fstab");
++    }
++    const FstabEntry *data = nullptr, *meta = nullptr;
++    for (const auto& e : fstab) {
++        if (e.mount_point == "/data") {
++            if (data) return Reject("ambiguous /data");
++            data = &e;
++        } else if (e.mount_point == "/metadata") {
++            if (meta) return Reject("ambiguous /metadata");
++            meta = &e;
++        }
++    }
++    if (!data || !meta) return Reject("fstab missing /data or /metadata");
++    const Profile profile{data->fs_type,meta->fs_type,data->metadata_key_dir,
++                          data->encryption_options,data->metadata_encryption_options,
++                          data->fs_options,data->fs_mgr_flags.file_encryption,
++                          data->fs_mgr_flags.checkpoint_fs,
++                          data->user_devices.empty() && data->device_aliased.empty()};
++    if (!ValidProfile(profile,fs_type,key_directory)) return Reject("unexpected TB371FC storage profile");
++    Id raw{}, raw_arg{}, raw_entry{}, mdev{}, mentry{};
++    if (!BlockId(kRaw,&raw) || !BlockId(raw_device,&raw_arg) || !BlockId(data->blk_device,&raw_entry) ||
++        raw != raw_arg || raw != raw_entry || !BlockId(kMetadata,&mdev) ||
++        !BlockId(meta->blk_device,&mentry) || mdev != mentry || mdev == raw)
++        return Reject("partition identities do not match");
++    if (!MatchesMetadata(mdev)) return Reject("existing metadata mount or key-directory provenance invalid");
++    Mount mount;
++    bool present = false;
++    if (!MountEntry("/data",&mount,&present) || present) return Reject("cannot establish clean /data start");
++    // Initialize the same global that normal vold fills in main(). Keep it after a
++    // verified mount for subsequent standard libvold DE operations.
++    Fstab previous;
++    previous.swap(fstab_default);
++    fstab_default.swap(fstab);
++    RecoveryMountOperations operations(raw_device, fs_type, raw);
++    TraceMetadataMount(MetadataMountStep::kPrepareEmptyMapping);
++    const auto result = RunMetadataMount(operations);
++    if (result != MountResult::Success) {
++        if (result == MountResult::ResidualFailure) {
++            residual_failure = true;
++            // Keep the selected fstab matching potentially live resources. Do
++            // not continue DE setup or retry; no key/fsck rollback is attempted.
++            return Reject("unverified mount/DM resources remain; further attempts stopped");
++        }
++        previous.swap(fstab_default);
++        return Reject(result == MountResult::Rejected
++            ? "clean start or mapping creation rejected before vold"
++            : "mount failed; this attempt's temporary mount/DM resources cleaned");
++    }
++    *mapped_path = std::move(operations.mapped_path);
++    return true;
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/metadata_mount.h b/tb371fc17/metadata_mount.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae2fdbb9a167b9c61c7d8d05b76b8cd6eea6960b
+--- /dev/null
++++ b/tb371fc17/metadata_mount.h
+@@ -0,0 +1,14 @@
++#pragma once
++#include <string>
++namespace tb371fc17 {
++#ifdef TB371FC_A17_KEY_BEGIN_PROBE
++int RunMetadataKeyBeginProbe();
++#endif
++// Mount existing metadata-encrypted storage using Android 17's caller-provided fstab.
++// On failure mapped_path stays empty. Does not authenticate users. Only this
++// attempt's verified temporary mounts/mappings are cleaned; key upgrades/fsck
++// are not reversible here. Unverified residual resources block later attempts.
++bool MountExistingData(const std::string& raw_device, const std::string& fs_type,
++                       const std::string& key_directory, const std::string& optional_fstab,
++                       std::string* mapped_path);
++}
+diff --git a/tb371fc17/mount_contract.h b/tb371fc17/mount_contract.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fecd27082f118e4e018015256a64e4674c2f966
+--- /dev/null
++++ b/tb371fc17/mount_contract.h
+@@ -0,0 +1,83 @@
++#pragma once
++#include <algorithm>
++#include <cerrno>
++#include <cstdint>
++#include <limits>
++#include <sstream>
++#include <string>
++#include <vector>
++
++namespace tb371fc17 {
++
++struct Id {
++    unsigned maj = 0, min = 0;
++    bool operator==(const Id& rhs) const { return maj == rhs.maj && min == rhs.min; }
++    bool operator!=(const Id& rhs) const { return !(*this == rhs); }
++};
++constexpr const char* kKeyDir = "/metadata/vold/metadata_encryption";
++constexpr const char* kRaw = "/dev/block/bootdevice/by-name/userdata";
++constexpr const char* kMetadata = "/dev/block/bootdevice/by-name/metadata";
++
++// The shipped Lenovo fstab AND the device tree encode exactly this profile.
++// Options not relevant to metadata/FBE (e.g. reserve_root) do not enter the test.
++struct Profile {
++    std::string data_type, meta_type, keydir, file_alg, meta_alg, fs_options;
++    bool fbe = false, checkpoint_fs = false, single_device = false;
++};
++inline bool HasOption(const std::string& options, const std::string& item) {
++    std::istringstream ss(options);
++    std::string s;
++    while (std::getline(ss, s, ',')) if (s == item) return true;
++    return false;
++}
++inline bool ValidProfile(const Profile& p, const std::string& type, const std::string& dir) {
++    return type == "f2fs" && p.data_type == type && p.meta_type == "ext4" &&
++           dir == kKeyDir && p.keydir == dir && p.fbe && p.checkpoint_fs && p.single_device &&
++           p.file_alg == "aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0" &&
++           p.meta_alg == "aes-256-xts:wrappedkey_v0" && HasOption(p.fs_options, "inlinecrypt");
++}
++inline bool Decimal(const std::string& s, unsigned* out) {
++    if (s.empty()) return false;
++    unsigned val = 0;
++    for (auto c : s) {
++        if (c < '0' || c > '9') return false;
++        unsigned d = static_cast<unsigned>(c - '0');
++        if (val > (std::numeric_limits<unsigned>::max() - d) / 10) return false;
++        val = val * 10 + d;
++    }
++    *out = val; return true;
++}
++inline bool ParseId(const std::string& s, Id* out) {
++    const auto n = s.find(':');
++    return n != std::string::npos && Decimal(s.substr(0,n), &out->maj) &&
++           Decimal(s.substr(n+1), &out->min);
++}
++struct Mount { Id id{}; std::string root, type, source; };
++// Query the kernel's mount namespace, not labels from recovery UI. Fail closed
++// on malformed input or stacked mounts rather than accepting a covered mount.
++inline bool FindMount(std::istream& in, const std::string& target, Mount* out, bool* present) {
++    *present = false;
++    std::string line;
++    while (std::getline(in, line)) {
++        std::istringstream s(line);
++        std::string mid, par, dev, root, mp, opts, x, type, src, super;
++        if (!(s >> mid >> par >> dev >> root >> mp >> opts)) return false;
++        while (s >> x && x != "-") {}
++        if (x != "-" || !(s >> type >> src >> super)) return false;
++        if (mp != target) continue;
++        if (*present || !ParseId(dev, &out->id)) return false;
++        *present = true; out->root = root; out->type = type; out->source = src;
++    }
++    return in.eof() && !in.bad();
++}
++inline bool MatchMount(const Mount& m, const std::string& type, Id expected,
++                       Id mounted_directory, Id source_block) {
++    return m.root == "/" && m.type == type && m.id == expected &&
++           m.id == mounted_directory && m.id == source_block;
++}
++inline bool MatchesData(const Mount& m, Id dm, Id mounted, Id source, Id raw,
++                        const std::vector<Id>& slaves) {
++    return raw != dm && slaves.size() == 1 && slaves.front() == raw &&
++           MatchMount(m,"f2fs",dm,mounted,source);
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/mount_transaction.h b/tb371fc17/mount_transaction.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ea0a59645bc2089fff6135f35437ac0e3023c5a
+--- /dev/null
++++ b/tb371fc17/mount_transaction.h
+@@ -0,0 +1,69 @@
++#pragma once
++#include "mount_contract.h"
++
++namespace tb371fc17 {
++
++struct MappingIdentity {
++    Id device;
++    std::string uuid;
++    bool operator==(const MappingIdentity& rhs) const {
++        return device == rhs.device && uuid == rhs.uuid && !uuid.empty();
++    }
++};
++
++// The same orchestration is used on-device and by fault-injection tests. These
++// operations use libdm and the mount syscall; they never inspect key material.
++struct MountOperations {
++    virtual ~MountOperations() = default;
++    virtual bool MappingPresent(bool* present) = 0;
++    virtual bool CreateEmptyMapping() = 0;
++    virtual bool Identity(MappingIdentity* identity) = 0;
++    virtual bool DataPresent(bool* present) = 0;
++    virtual bool InvokeVold() = 0;
++    virtual bool VerifyData(const MappingIdentity& identity) = 0;
++    virtual bool UnmountData() = 0;
++    virtual bool DeleteMapping() = 0;
++};
++
++enum class MountResult { Success, Rejected, CleanFailure, ResidualFailure };
++
++inline bool SameMapping(MountOperations& ops, const MappingIdentity& owned) {
++    MappingIdentity current;
++    return ops.Identity(&current) && current == owned;
++}
++
++// This rolls back only transient mounts/mappings. Standard vold can perform
++// fsck and persist key upgrades; those are deliberately never undone here.
++inline bool CleanupMount(MountOperations& ops, const MappingIdentity& owned) {
++    bool mapping = false, mounted = false;
++    if (!ops.MappingPresent(&mapping) || !ops.DataPresent(&mounted)) return false;
++    if (!mapping) return !mounted;
++    if (!SameMapping(ops, owned)) return false;
++    if (mounted) {
++        if (!ops.VerifyData(owned) || !SameMapping(ops, owned) || !ops.UnmountData())
++            return false;
++    }
++    // No forced/lazy unmount and no deferred deletion: completion is observed.
++    if (!ops.DataPresent(&mounted) || mounted || !SameMapping(ops, owned) ||
++        !ops.DeleteMapping()) return false;
++    return ops.MappingPresent(&mapping) && !mapping &&
++           ops.DataPresent(&mounted) && !mounted;
++}
++
++inline MountResult RunMetadataMount(MountOperations& ops) {
++    bool present = false;
++    // Successful enumeration distinguishes absence from an ioctl error. Reject
++    // every existing device, including a suspended mapping owned by another path.
++    if (!ops.DataPresent(&present) || present ||
++        !ops.MappingPresent(&present) || present || !ops.CreateEmptyMapping())
++        return MountResult::Rejected;
++    MappingIdentity owned;
++    if (!ops.Identity(&owned) || owned.uuid.empty())
++        return MountResult::ResidualFailure;
++    const bool vold_ok = ops.InvokeVold();
++    if (vold_ok && SameMapping(ops, owned) && ops.VerifyData(owned))
++        return MountResult::Success;
++    return CleanupMount(ops, owned) ? MountResult::CleanFailure
++                                    : MountResult::ResidualFailure;
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/rom_profile_probe.cpp b/tb371fc17/rom_profile_probe.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8ee9c92fa0b1edc30408c5cdc3207f655cd1c32
+--- /dev/null
++++ b/tb371fc17/rom_profile_probe.cpp
+@@ -0,0 +1,217 @@
++#include "rom_profile_probe.h"
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <cstdlib>
++#include <sstream>
++#include <string>
++#include <string_view>
++
++#include <fcntl.h>
++#include <linux/fs.h>
++#include <sys/ioctl.h>
++#include <sys/mount.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include <android-base/file.h>
++#include <android-base/logging.h>
++#include <android-base/properties.h>
++#include <android-base/strings.h>
++#include <android-base/unique_fd.h>
++#include <fs_mgr.h>
++#include <fs_mgr_dm_linear.h>
++
++#include "minuitwrp/minui.h"
++#include "minuitwrp/truetype.hpp"
++
++namespace tb371fc17 {
++namespace {
++using android::base::GetProperty;
++using android::base::unique_fd;
++using android::dm::DeviceMapper;
++using namespace std::chrono_literals;
++
++constexpr char kRelease[] = "ro.build.version.release";
++constexpr char kSdk[] = "ro.build.version.sdk";
++constexpr char kPlatformSpl[] = "ro.build.version.security_patch";
++constexpr char kVendorSpl[] = "ro.vendor.build.security_patch";
++constexpr std::string_view kServices[] = {"prepdecrypt", "qseecomd", "gatekeeper-1-0-qti",
++                                        "keymaster-4-0-qti", "keymaster-4-1-qti", "keystore2"};
++
++bool ReadSmallPropFile(int dir, const char* name, std::string* text) {
++    unique_fd fd(openat(dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
++    struct stat st {};
++    return fd.ok() && fstat(fd.get(), &st) == 0 && S_ISREG(st.st_mode) &&
++           st.st_size > 0 && st.st_size <= 64 * 1024 &&
++           android::base::ReadFdToString(fd.get(), text) &&
++           text->size() == static_cast<size_t>(st.st_size) &&
++           text->find('\0') == std::string::npos;
++}
++
++bool GetUniqueField(const std::string& text, std::string_view key, std::string* value) {
++    std::istringstream in(text);
++    bool found = false;
++    for (std::string line; std::getline(in, line);) {
++        const auto split = line.find('=');
++        if (split == std::string::npos || android::base::Trim(line.substr(0, split)) != key) continue;
++        const auto field = android::base::Trim(line.substr(split + 1));
++        if (found || field.empty() || field.size() > 10) return false;
++        *value = field;
++        found = true;
++    }
++    return found;
++}
++
++bool IsPatchDate(std::string_view s) {
++    if (s.size() != 10 || s[4] != '-' || s[7] != '-') return false;
++    for (size_t i = 0; i < s.size(); ++i) {
++        if (i != 4 && i != 7 && (s[i] < '0' || s[i] > '9')) return false;
++    }
++    const unsigned year = (s[0] - '0') * 1000 + (s[1] - '0') * 100 + (s[2] - '0') * 10 + s[3] - '0';
++    const unsigned month = (s[5] - '0') * 10 + s[6] - '0';
++    const unsigned day = (s[8] - '0') * 10 + s[9] - '0';
++    constexpr unsigned days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
++    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
++    return year >= 2000 && month >= 1 && month <= 12 && day >= 1 &&
++           day <= days[month - 1] + (month == 2 && leap);
++}
++
++bool NoCryptoActivity() {
++    for (const auto service : kServices) {
++        const auto status = GetProperty("init.svc." + std::string(service), "");
++        if (!status.empty() && status != "stopped") return false;
++    }
++    std::string mounts;
++    if (!android::base::ReadFileToString("/proc/self/mountinfo", &mounts)) return false;
++    std::istringstream in(mounts);
++    for (std::string line; std::getline(in, line);) {
++        std::istringstream fields(line);
++        std::string mount_point;
++        for (int i = 0; i < 5; ++i) if (!(fields >> mount_point)) return false;
++        if (mount_point == "/data" || mount_point == "/metadata" ||
++            android::base::StartsWith(mount_point, "/data/") ||
++            android::base::StartsWith(mount_point, "/metadata/")) return false;
++    }
++    return true;
++}
++
++bool ReadPartitionProps(const android::fs_mgr::LpMetadata& metadata, const std::string& super,
++                        const std::string& slot, bool system, std::string* text) {
++    const auto name = std::string(system ? "system" : "vendor") + slot;
++    const auto* part = android::fs_mgr::FindPartition(metadata, name);
++    if (!part || !part->num_extents || !(part->attributes & LP_PARTITION_ATTR_READONLY) ||
++        (part->attributes & LP_PARTITION_ATTR_DISABLED)) return false;
++
++    android::fs_mgr::CreateLogicalPartitionParams params;
++    params.block_device = super;
++    params.metadata = &metadata;
++    params.partition = part;
++    params.device_name = "of-rom-probe-" + name;
++    params.timeout_ms = 3s;
++    std::string path;
++    if (!android::fs_mgr::CreateLogicalPartition(params, &path)) return false;
++
++    bool readonly = false;
++    {
++        const unique_fd block(open(path.c_str(), O_RDONLY | O_CLOEXEC));
++        int mode = 0;
++        readonly = block.ok() && ioctl(block.get(), BLKROGET, &mode) == 0 && mode == 1;
++    }
++    char mount_path[] = "/tmp/of-rom-profile-XXXXXX";
++    bool ok = false;
++    if (readonly && mkdtemp(mount_path)) {
++        // The dm target is also read-only. noload prevents ext4 journal replay.
++        constexpr unsigned long flags = MS_RDONLY | MS_NODEV | MS_NOEXEC | MS_NOSUID;
++        if (mount(path.c_str(), mount_path, "ext4", flags, "noload") == 0) {
++            {
++                const unique_fd root(open(mount_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++                if (root.ok() && system) {
++                    const unique_fd dir(openat(root.get(), "system", O_RDONLY | O_DIRECTORY |
++                                                           O_NOFOLLOW | O_CLOEXEC));
++                    if (dir.ok()) ok = ReadSmallPropFile(dir.get(), "build.prop", text);
++                } else if (root.ok()) {
++                    ok = ReadSmallPropFile(root.get(), "build.prop", text);
++                }
++            }
++            if (umount(mount_path) != 0) ok = false;
++        }
++        if (rmdir(mount_path) != 0) ok = false;
++    }
++    return DeviceMapper::Instance().DeleteDevice(params.device_name) && ok;
++}
++
++struct Profile {
++    std::string slot, release, sdk, platform_spl, vendor_spl;
++};
++
++const char* CheckProfile(Profile* profile) {
++    if (!NoCryptoActivity()) return "Unexpected crypto service or data mount";
++    profile->slot = GetProperty("ro.boot.slot_suffix", "");
++    if ((profile->slot != "_a" && profile->slot != "_b") ||
++        profile->slot != fs_mgr_get_slot_suffix()) return "Active slot not identified";
++    if (GetProperty("ro.gsid.image_running", "0") != "0") return "DSU is not supported";
++
++    if (fs_mgr_get_super_partition_name() != "super") return "Unexpected super partition";
++    constexpr char super[] = "/dev/block/by-name/super";
++    const auto metadata = android::fs_mgr::ReadCurrentMetadata(super);
++    if (!metadata || metadata->block_devices.size() != 1 ||
++        android::fs_mgr::GetBlockDevicePartitionName(metadata->block_devices.front()) != "super") {
++        return "Cannot validate active super layout";
++    }
++    std::string system, vendor;
++    if (!ReadPartitionProps(*metadata, super, profile->slot, true, &system)) {
++        return "Read-only system property read or cleanup failed";
++    }
++    if (!ReadPartitionProps(*metadata, super, profile->slot, false, &vendor)) {
++        return "Read-only vendor property read or cleanup failed";
++    }
++    if (!GetUniqueField(system, kRelease, &profile->release) || profile->release != "17" ||
++        !GetUniqueField(system, kSdk, &profile->sdk) || profile->sdk != "37" ||
++        !GetUniqueField(system, kPlatformSpl, &profile->platform_spl) ||
++        !IsPatchDate(profile->platform_spl) ||
++        !GetUniqueField(vendor, kVendorSpl, &profile->vendor_spl) || !IsPatchDate(profile->vendor_spl)) {
++        return "Missing or invalid Android 17 build fields";
++    }
++    if (!NoCryptoActivity()) return "Unexpected crypto service or data mount";
++    return nullptr;
++}
++
++void DrawReport(const std::array<std::string, 6>& lines) {
++    const int width = gr_fb_width();
++    const int height = gr_fb_height();
++    const int row = std::min(height / 12, width / 22);
++    if (row < 12) return;
++    void* font = twrpTruetype::gr_ttf_loadFont("/twres/fonts/Roboto-Regular.ttf", row * 2 / 3, 72);
++    if (!font) return;
++    gr_noclip();
++    gr_color(0, 0, 0, 255);
++    gr_fill(0, 0, width, height);
++    gr_color(255, 255, 255, 255);
++    for (size_t i = 0; i < lines.size(); ++i) {
++        gr_textEx_scaleW(row, height / 4 + static_cast<int>(i) * row, lines[i].c_str(), font,
++                         width - 2 * row, TOP_LEFT, 1);
++    }
++    gr_flip();
++    twrpTruetype::gr_ttf_freeFont(font);
++}
++}  // namespace
++
++int RunRomProfileProbe() {
++    Profile profile;
++    const char* error = CheckProfile(&profile);
++    const std::array<std::string, 6> lines = {
++        "0053 TB371FC read-only ROM probe",
++        error ? "FAIL: " + std::string(error) : "PASS: current-slot properties read",
++        error ? "" : "Slot " + profile.slot + " | Android " + profile.release + " | SDK " + profile.sdk,
++        error ? "" : "System SPL " + profile.platform_spl + " | Vendor SPL " + profile.vendor_spl,
++        error ? "Normal Recovery startup is disabled" : "Keymaster not started; /data and /metadata not mounted",
++        "Hold Power to reboot",
++    };
++    for (const auto& line : lines) LOG(INFO) << "TB371FC ROM probe: " << line;
++    if (gr_init() == 0) DrawReport(lines);
++    // Do not fall through to normal Recovery on either success or failure.
++    for (;;) pause();
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/rom_profile_probe.h b/tb371fc17/rom_profile_probe.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8cde74246c6b59e7a73f822e43abef7055ad4835
+--- /dev/null
++++ b/tb371fc17/rom_profile_probe.h
+@@ -0,0 +1,5 @@
++#pragma once
++
++namespace tb371fc17 {
++int RunRomProfileProbe();
++}
+diff --git a/tests/Android.bp b/tests/Android.bp
+index c5d3377fb880496f550a7c014ddd9bff38c6d211..2d0a9eb3825c6a18ef4c4f0296586603025e8989 100644
+--- a/tests/Android.bp
++++ b/tests/Android.bp
+@@ -120,7 +120,7 @@ cc_test {
+ 
+     static_libs: librecovery_static_libs + [
+         "android.hardware.health-translate-ndk",
+-        "android.hardware.health-V4-ndk",
++        "android.hardware.health-V5-ndk",
+         "libhealthshim",
+         "librecovery_ui",
+         "libfusesideload",
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index 66137b5ebd507c59c4acdecc6fdb7a09a8f3f004..80633d447cc18db2a49a1e4668cf74bd0d9cb55f 100755
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -4946,6 +4946,9 @@ string TWFunc::Fox_Property_Get(string Prop_Name) {
+ }
+ 
+ bool TWFunc::Fox_Property_Set(const std::string Prop_Name, const std::string Value) {
++#ifdef OF_TB371FC_A17_STANDARD_PROPERTIES
++  return android::base::SetProperty(Prop_Name, Value) || Fox_Property_Get(Prop_Name) == Value;
++#else
+   usleep(2048);
+   bool res = android::base::SetProperty(Prop_Name, Value);
+   if (!res && Fox_Property_Get(Prop_Name) != Value) {
+@@ -4967,6 +4970,7 @@ bool TWFunc::Fox_Property_Set(const std::string Prop_Name, const std::string Val
+   }
+   usleep(2048);
+   return res;
++#endif
+ }
+ 
+ bool TWFunc::Has_Dynamic_Partitions(void) {
+diff --git a/twrp.cpp b/twrp.cpp
+index 498ea9ea755c97b76607c85a237157df7c88925a..77aae599ede6a89ffd2953b19f6110be85124b85 100644
+--- a/twrp.cpp
++++ b/twrp.cpp
+@@ -44,6 +44,23 @@ extern "C" {
+ }
+ #include "set_metadata.h"
+ #include "gui/gui.hpp"
++#include "tb371fc17/boot_phase.h"
++#ifdef TB371FC_A17_FOX_STORAGE_TEST
++#include "KeyStorage.h"
++#endif
++#ifdef TB371FC_A17_ROM_PROFILE_PROBE
++#include "tb371fc17/rom_profile_probe.h"
++#endif
++#ifdef TB371FC_A17_KEY_BEGIN_PROBE
++#include "tb371fc17/metadata_mount.h"
++#endif
++#ifdef TB371FC_A17_KEYSTORE_BOOT_PROBE
++#include "tb371fc17/keystore_boot_probe.h"
++#endif
++#ifdef OF_TB371FC_A17_VISIBLE_BOOT_PHASES
++#include <linux/types.h>
++#include "minuitwrp/minui.h"
++#endif
+ #include "gui/pages.hpp"
+ #include "gui/objects.hpp"
+ #include "twcommon.h"
+@@ -79,6 +96,84 @@ TWPartitionManager PartitionManager;
+ int Log_Offset;
+ bool datamedia;
+ 
++#ifdef OF_TB371FC_A17_VISIBLE_BOOT_PHASES
++#ifndef TB371FC_A17_FOX_STORAGE_TEST
++static void RenderBootPhases(int reached, [[maybe_unused]] int metadata_step) {
++	// Only called by the startup thread, after gui_init and before the main loop.
++	const int width = gr_fb_width();
++	const int height = gr_fb_height();
++	constexpr int slots = static_cast<int>(tb371fc17::BootPhase::kMainUi);
++	constexpr int group_size = 4;
++	const int pitch = width / 24;
++	if (pitch < 8 || height < 10 * pitch)
++		return;
++	const int gap = pitch / 2;
++	const int strip_width = slots * pitch + (slots / group_size - 1) * gap;
++	const int left = (width - strip_width) / 2;
++	const int top = height - 2 * pitch;
++	gr_noclip();
++	gr_color(0, 0, 0, 255);
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++	const int upper_height = pitch / 2;
++	const int upper_top = top - upper_height - gap;
++	gr_fill(left - gap, upper_top - gap, strip_width + 2 * gap, top + pitch + 2 * gap - upper_top);
++#else
++	gr_fill(left - gap, top - gap, strip_width + 2 * gap, pitch + 2 * gap);
++#endif
++	for (int i = 0; i < slots; ++i) {
++		const unsigned char level = i < reached ? 255 : 90;
++		gr_color(level, level, level, 255);
++		gr_fill(left + i * pitch + (i / group_size) * gap, top, pitch - pitch / 4, pitch);
++	}
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++	if (metadata_step > 0) {
++		constexpr int trace_slots = static_cast<int>(android::vold::MetadataMountStep::kVerifyOrCleanUp);
++		constexpr int trace_group = 5;
++		const int trace_left = (width - trace_slots * pitch - gap) / 2;
++		for (int i = 0; i < trace_slots; ++i) {
++			if (i < metadata_step)
++				gr_color(255, 190, 42, 255);
++			else
++				gr_color(75, 75, 75, 255);
++			gr_fill(trace_left + i * pitch + (i / trace_group) * gap, upper_top,
++			        pitch - pitch / 4, upper_height);
++		}
++	}
++#endif
++	gr_flip();
++}
++
++#endif
++
++void tb371fc17::ShowBootPhase(BootPhase phase) {
++	const int reached = static_cast<int>(phase);
++	LOGINFO("TB371FC boot phase %d\n", reached);
++#ifdef TB371FC_A17_KEYSTORE_BOOT_PROBE
++	const std::lock_guard<std::mutex> screen(tb371fc17::KeystoreProbeScreenMutex());
++	tb371fc17::SetKeystoreProbeWaiting(false);
++#endif
++#ifndef TB371FC_A17_FOX_STORAGE_TEST
++	RenderBootPhases(reached, 0);
++#endif
++}
++
++#ifdef TB371FC_A17_METADATA_MOUNT_TRACE
++void tb371fc17::ShowMetadataMountStep(android::vold::MetadataMountStep step) {
++	const int number = static_cast<int>(step);
++	LOGINFO("TB371FC metadata mount subphase %d\n", number);
++#ifdef TB371FC_A17_KEYSTORE_BOOT_PROBE
++	const std::lock_guard<std::mutex> screen(tb371fc17::KeystoreProbeScreenMutex());
++#endif
++#ifndef TB371FC_A17_FOX_STORAGE_TEST
++	RenderBootPhases(static_cast<int>(BootPhase::kMetadataMount), number);
++#endif
++#ifdef TB371FC_A17_KEYSTORE_BOOT_PROBE
++	tb371fc17::SetKeystoreProbeWaiting(step == android::vold::MetadataMountStep::kWaitForKeystore2);
++#endif
++}
++#endif
++#endif
++
+ static void Print_Prop(const char *key, const char *name, void *cookie) {
+ 	printf("%s=%s\n", key, name);
+ }
+@@ -251,7 +346,9 @@ static void process_recovery_mode(twrpAdbBuFifo* adb_bu_fifo, bool skip_decrypti
+ #ifdef TW_INCLUDE_CRYPTO
+ 	android::keystore::copySqliteDb();
+ #endif
++	tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kDecryptPage);
+ 	Decrypt_Page(skip_decryption, datamedia);
++	tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kCustomResources);
+ 
+ 	// Check for and load custom theme if present
+ 	TWFunc::check_selinux_support();
+@@ -297,7 +394,7 @@ static void process_recovery_mode(twrpAdbBuFifo* adb_bu_fifo, bool skip_decrypti
+ 			&& (!DataManager::GetIntValue(TW_IS_ENCRYPTED) || DataManager::GetIntValue(TW_IS_DECRYPTED))) {
+ 		property_set("mtp.crash_check", "1");
+ 		LOGINFO("Starting MTP\n");
+-		if (!PartitionManager.Enable_MTP())
++		if (!PartitionManager.Enable_MTP(true))
+ 			PartitionManager.Disable_MTP();
+ 		else
+ 			gui_msg("mtp_enabled=MTP Enabled");
+@@ -420,6 +517,15 @@ static void Fox_Remove_Problematic_File() {
+ 
+ // main()
+ int main(int argc, char **argv) {
++#ifdef TB371FC_A17_FOX_STORAGE_TEST
++	android::vold::EnableRecoveryExistingStorage();
++#endif
++#ifdef TB371FC_A17_ROM_PROFILE_PROBE
++	return tb371fc17::RunRomProfileProbe();
++#endif
++#ifdef TB371FC_A17_KEY_BEGIN_PROBE
++	return tb371fc17::RunMetadataKeyBeginProbe();
++#endif
+ 	// avoid Android 15 QPR2 problem with rogue xml file
+ 	Fox_Remove_Problematic_File();
+ 
+@@ -548,14 +654,22 @@ int main(int argc, char **argv) {
+ 	printf("Starting the UI...\n");
+ 	gui_init();
+ 
+-	if (!startup.Get_Fastboot_Mode()) PartitionManager.Setup_Fstab_Partitions(true);
++	if (!startup.Get_Fastboot_Mode()) {
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kPartitionSetup);
++		PartitionManager.Setup_Fstab_Partitions(true);
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kBaseResources);
++	}
+ 
+ 	// Load up all the resources
+ 	gui_loadResources();
++	if (!startup.Get_Fastboot_Mode())
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kStartupPreparation);
+ 
+ 	std::string value;
+ 	static char charging = ' ';
+ 	static int lastVal = -1;
++	DataManager::SetValue("tw_battery", lastVal);
++	DataManager::SetValue("tw_battery_charge", "--%");
+ 
+ 	// Function to monitor battery in the background
+ 	auto monitorBatteryInBackground = [&]() {
+@@ -603,7 +717,8 @@ int main(int argc, char **argv) {
+ 			// Format the value based on the background updates
+ 			value = std::to_string(lastVal);
+ 
+-			DataManager::SetValue("tw_battery_charge", value + "%" + charging);
++			DataManager::SetValue("tw_battery_charge", lastVal >= 0 && lastVal <= 100
++				? value + "%" + charging : "--%");
+ 			DataManager::SetValue("tw_battery", value);
+ 			DataManager::SetValue("charging_now", (charging == '+') ? "1" : "0");
+ 
+@@ -628,6 +743,7 @@ int main(int argc, char **argv) {
+ 		reboot();
+ 		return 0;
+ 	} else {
++		tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kRecoveryMode);
+ 		process_recovery_mode(adb_bu_fifo, startup.Should_Skip_Decryption());
+ 	}
+ 	property_set("orangefox.recovery.ready", "1");
+@@ -639,6 +755,7 @@ int main(int argc, char **argv) {
+ 	// Fox extra setup
+   	TWFunc::Setup_Verity_Forced_Encryption();
+ 
++	tb371fc17::ShowBootPhase(tb371fc17::BootPhase::kMainUi);
+ 	// Launch the main GUI
+ 	if (Fox_CheckReload_Themes()) {
+ 		//[f/d] Start UI using reapply_settings page (executed on recovery startup)
+diff --git a/twrpTarMain/Android.mk b/twrpTarMain/Android.mk
+index a80b4de57f9bd765c3f8adab28d1040599d37661..319a4ad3bc1662d04cd1f73b82db11346bad2bb0 100644
+--- a/twrpTarMain/Android.mk
++++ b/twrpTarMain/Android.mk
+@@ -78,5 +78,10 @@ endif
+ LOCAL_MODULE:= twrpTar
+ LOCAL_MODULE_TAGS:= optional
+ LOCAL_MODULE_CLASS := UTILITY_EXECUTABLES
++ifeq ($(TARGET_DEVICE),TB371FC)
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/bin
++else
+ LOCAL_MODULE_PATH := $(PRODUCT_OUT)/utilities
++endif
+ include $(BUILD_EXECUTABLE)

@@ -1,0 +1,12 @@
+diff --git a/automotive/power/aidl/vts/Android.bp b/automotive/power/aidl/vts/Android.bp
+index fb50176549b055b5d002d5c1063353a10bc67c63..29d481f085279d19f17bd392a5a169450d4f6e89 100644
+--- a/automotive/power/aidl/vts/Android.bp
++++ b/automotive/power/aidl/vts/Android.bp
+@@ -15,7 +15,6 @@
+ //
+ 
+ package {
+-    default_team: "trendy_team_aaos_power_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 

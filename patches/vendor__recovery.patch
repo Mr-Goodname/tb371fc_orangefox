@@ -1,0 +1,164 @@
+diff --git a/FoxExtras/sbin/foxstart.sh b/FoxExtras/sbin/foxstart.sh
+index ec1580e3f56a739f8da2dcd087ff5dadac441598..473f898ee58a32970ef7503cde8d07822521a04c 100755
+--- a/FoxExtras/sbin/foxstart.sh
++++ b/FoxExtras/sbin/foxstart.sh
+@@ -277,7 +277,6 @@ local slot=$(getprop "ro.boot.slot_suffix")
+         echo "DEBUG: OrangeFox: INCREMENTAL_VERSION=$tmp3" >> $LOG
+         echo "INCREMENTAL_VERSION=$tmp3" >> $CFG
+         [ -x "$SETPROP" ] && {
+-              $SETPROP "ro.build.version.incremental" "$tmp3" > /dev/null 2>&1
+               $SETPROP "orangefox.system.incremental" "$tmp3" > /dev/null 2>&1
+         }
+       }
+@@ -290,7 +289,6 @@ local slot=$(getprop "ro.boot.slot_suffix")
+         echo "DEBUG: OrangeFox: RELEASE_VERSION=$tmp3" >> $LOG
+         echo "RELEASE_VERSION=$tmp3" >> $CFG
+         [ -x "$SETPROP" ] && {
+-              $SETPROP "ro.build.version.release" "$tmp3" > /dev/null 2>&1
+               $SETPROP "orangefox.system.release" "$tmp3" > /dev/null 2>&1
+         }
+       }
+@@ -314,7 +312,6 @@ local slot=$(getprop "ro.boot.slot_suffix")
+            echo "ROM_FINGERPRINT=$FP" >> $CFG
+            echo "DEBUG: OrangeFox: ROM_FINGERPRINT=$FP" >> $LOG
+            [ -x "$SETPROP" ] && {
+-              $SETPROP "ro.build.fingerprint" "$FP" > /dev/null 2>&1
+               $SETPROP "orangefox.system.fingerprint" "$FP" > /dev/null 2>&1
+             }
+       }
+diff --git a/tb371fc_a17_build.mk b/tb371fc_a17_build.mk
+new file mode 100644
+index 0000000000000000000000000000000000000000..6401a15c09fa1ac44131ffb394fdf219bec18be5
+--- /dev/null
++++ b/tb371fc_a17_build.mk
+@@ -0,0 +1,36 @@
++# SPDX-License-Identifier: Apache-2.0
++# Included after envsetup.mk, before the upstream build-broken flags are frozen.
++ifeq ($(TARGET_DEVICE),TB371FC)
++ifneq ($(TARGET_BUILD_VARIANT),user)
++$(error The independent TB371FC Android 17 candidate requires TARGET_BUILD_VARIANT=user)
++endif
++
++include vendor/twrp/config/BoardConfigTWRP.mk
++include vendor/recovery/orangefox_soong_config.mk
++
++# Explicitly named source plugins required by this Recovery. Retain upstream
++# validation for every other plugin and retain the upstream Kati readonly rule.
++BUILD_BROKEN_PLUGIN_VALIDATION += \
++    soong-libfoxui_defaults \
++    soong-libaosprecovery_defaults \
++    soong-libguitwrp_defaults \
++    soong-libminuitwrp_defaults \
++    soong-vold_defaults
++
++ifneq ($(strip $(BOARD_RECOVERY_IMAGE_PREPARE)),)
++$(error An existing BOARD_RECOVERY_IMAGE_PREPARE must be reviewed before combining it)
++endif
++TB371FC_RECOVERY_PREPARE_DEPS := \
++    vendor/recovery/tb371fc_a17_prepare.py \
++    vendor/recovery/FoxExtras/sbin/foxstart.sh \
++    bootable/recovery/gui/theme/portrait_hdpi/pages/anywhere.xml \
++    bootable/recovery/gui/theme/portrait_hdpi/pages/templates/navbar.xml
++ifeq ($(PLATFORM_SDK_VERSION):$(TB371FC_A17_ROM_PROFILE_PROBE),37:true)
++TB371FC_RECOVERY_PREPARE_DEPS += bootable/recovery/etc/init/tb371fc-a17-rom-probe-no-crypto.rc
++endif
++BOARD_RECOVERY_IMAGE_PREPARE := python3 vendor/recovery/tb371fc_a17_prepare.py \
++    --root "$(TARGET_RECOVERY_ROOT_OUT)" --out-dir "$(OUT_DIR)" \
++    --sdk "$(PLATFORM_SDK_VERSION)" --variant "$(TARGET_BUILD_VARIANT)" \
++    --build-datetime-file "$(BUILD_DATETIME_FILE)" \
++    $(if $(filter 37:true,$(PLATFORM_SDK_VERSION):$(TB371FC_A17_ROM_PROFILE_PROBE)),--rom-profile-probe)
++endif
+diff --git a/tb371fc_a17_prepare.py b/tb371fc_a17_prepare.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae6ca346faeac51d93fdf51dd18a4c8109e739e6
+--- /dev/null
++++ b/tb371fc_a17_prepare.py
+@@ -0,0 +1,88 @@
++#!/usr/bin/env python3
++"""Stage audited text inputs before AOSP creates a TB371FC recovery ramdisk."""
++import argparse
++import datetime
++from pathlib import Path
++
++
++def prepare(source_root, out_dir, root, sdk, variant, build_date, rom_profile_probe=False):
++    source_root = Path(source_root).resolve(strict=True)
++    out_dir = Path(out_dir)
++    if not out_dir.is_absolute():
++        out_dir = source_root / out_dir
++    out_dir = out_dir.resolve(strict=True)
++    root = Path(root).resolve(strict=True)
++    expected = out_dir / 'target/product/TB371FC/recovery/root'
++    if root != expected or not root.is_relative_to(source_root):
++        raise ValueError('Recovery staging root must be the independent source tree product output')
++    if str(sdk) != '37' or variant != 'user':
++        raise ValueError('Expected actual Android SDK 37 and user product')
++    timestamp = int(build_date)
++    if timestamp <= 0:
++        raise ValueError('A real build timestamp is required')
++    date = datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc)
++    if rom_profile_probe:
++        # Keep the imports resolvable but do not load the normal crypto actions.
++        disabled = source_root / 'bootable/recovery/etc/init/tb371fc-a17-rom-probe-no-crypto.rc'
++        for name in ('init.recovery.qcom_decrypt.rc', 'init.recovery.qcom_decrypt.fbe.rc',
++                     'system/etc/init/keystore2.rc'):
++            rc = root / name
++            if rc.is_symlink() or not rc.parent.resolve().is_relative_to(root) or not rc.is_file():
++                raise ValueError(f'Invalid Recovery crypto init destination: {name}')
++            rc.write_bytes(disabled.read_bytes())
++    script = source_root / 'vendor/recovery/FoxExtras/sbin/foxstart.sh'
++    text = script.read_text(encoding='utf-8')
++    if not text.startswith('#!/system/bin/sh\n') or '\0' in text:
++        raise ValueError('Expected an audited shell source file')
++    # The port removes these legacy runtime assignments in the source diff.
++    # Do not modify the source, a binary, or staged platform identity here.
++    for prop in ('ro.build.version.incremental', 'ro.build.version.release', 'ro.build.fingerprint'):
++        if '$SETPROP "' + prop + '"' in text:
++            raise ValueError('Runtime platform identity override remains in foxstart source')
++    sbin = root / 'sbin'
++    etc = root / 'system/etc'
++    for directory in (sbin, etc, root / 'FFiles/temp'):
++        if not directory.resolve().is_relative_to(root):
++            raise ValueError('Refusing a staging directory that resolves outside the recovery root')
++        directory.mkdir(parents=True, exist_ok=True)
++    destination = sbin / 'foxstart.sh'
++    if destination.is_symlink():
++        raise ValueError('Refusing a symlink at the script destination')
++    destination.write_text(text, encoding='utf-8', newline='\n')
++    destination.chmod(0o755)
++    # The theme plugin stages files during Soong analysis. Copy the explicitly
++    # tracked XML inputs at image prepare time so incremental edits are included.
++    theme_source = source_root / 'bootable/recovery/gui/theme/portrait_hdpi'
++    for relative in ('pages/anywhere.xml', 'pages/templates/navbar.xml'):
++        theme_page = root / 'twres' / relative
++        if theme_page.is_symlink() or not theme_page.parent.resolve().is_relative_to(root):
++            raise ValueError(f'Invalid Recovery XML destination: {relative}')
++        if not theme_page.is_file():
++            raise ValueError(f'TB371FC portrait theme file was not staged: {relative}')
++        theme_page.write_bytes((theme_source / relative).read_bytes())
++    config = etc / 'fox.cfg'
++    if config.is_symlink():
++        raise ValueError('Refusing a symlink at the text configuration destination')
++    config.write_text(
++        '# TB371FC: generated from the actual Android 17 source build\n'
++        + 'FOX_BUILD_DATE=' + date.strftime('%Y-%m-%d %H:%M:%S UTC') + '\n'
++        + 'FOX_BUILD_DATE_UTC=' + str(timestamp) + '\n'
++        + 'FOX_SOURCE_SDK=37\nFOX_BUILD_VARIANT=user\n',
++        encoding='utf-8', newline='\n')
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    for name in ('root', 'out-dir', 'sdk', 'variant', 'build-datetime-file'):
++        parser.add_argument('--' + name, required=True)
++    parser.add_argument('--rom-profile-probe', action='store_true')
++    args = parser.parse_args()
++    source_root = Path(__file__).resolve().parents[2]
++    build_date = Path(args.build_datetime_file).read_text(encoding='ascii').strip()
++    prepare(source_root, args.out_dir, args.root, args.sdk, args.variant, build_date,
++            args.rom_profile_probe)
++    print('TB371FC A17: staged foxstart source and truthful text build configuration')
++
++
++if __name__ == '__main__':
++    main()

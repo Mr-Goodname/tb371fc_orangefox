@@ -1,0 +1,82 @@
+diff --git a/bootstrap/bootstrap.go b/bootstrap/bootstrap.go
+index fda878adea82018d86e0b164c87fb5de15b39a91..76832f548008937cc594b0c08596c430e3d0664a 100644
+--- a/bootstrap/bootstrap.go
++++ b/bootstrap/bootstrap.go
+@@ -19,6 +19,7 @@ import (
+ 	"fmt"
+ 	"path/filepath"
+ 	"runtime"
++	"sort"
+ 	"strings"
+ 
+ 	"github.com/google/blueprint"
+@@ -867,12 +868,7 @@ func (s *singleton) GenerateBuildActions(ctx blueprint.SingletonContext) {
+ 			pool = "console"
+ 		}
+ 
+-		envAssignments := ""
+-		for k, v := range i.Env {
+-			// NB: This is rife with quoting issues but we don't care because we trust
+-			// soong_ui to not abuse this facility too much
+-			envAssignments += k + "=" + v + " "
+-		}
++		envAssignments := primaryBuilderEnvironment(i.Env)
+ 
+ 		// Build the main build.ninja
+ 		ctx.Build(pctx, blueprint.BuildParams{
+@@ -915,6 +911,21 @@ func (s *singleton) GenerateBuildActions(ctx blueprint.SingletonContext) {
+ 	})
+ }
+ 
++// Keep command hashes stable when the same environment map is reconstructed.
++// Values retain the caller's existing Ninja and shell escaping.
++func primaryBuilderEnvironment(env map[string]string) string {
++	keys := make([]string, 0, len(env))
++	for key := range env {
++		keys = append(keys, key)
++	}
++	sort.Strings(keys)
++	var assignments strings.Builder
++	for _, key := range keys {
++		assignments.WriteString(key + "=" + env[key] + " ")
++	}
++	return assignments.String()
++}
++
+ func (s *singleton) IncrementalSupported() bool {
+ 	return false
+ }
+diff --git a/bootstrap/bootstrap_test.go b/bootstrap/bootstrap_test.go
+index 6ec2194700986dd9ac7441f05546a5611b9371c8..114f6d5d9ef2483dbe8b5eb1f768eff2716cfb75 100644
+--- a/bootstrap/bootstrap_test.go
++++ b/bootstrap/bootstrap_test.go
+@@ -10,6 +10,29 @@ import (
+ 	"github.com/google/blueprint/pathtools"
+ )
+ 
++func TestPrimaryBuilderEnvironment(t *testing.T) {
++	first := map[string]string{"GOMEMLIMIT": "24GiB", "GOGC": "100"}
++	second := make(map[string]string)
++	second["GOGC"] = "100"
++	second["GOMEMLIMIT"] = "24GiB"
++	const expected = "GOGC=100 GOMEMLIMIT=24GiB "
++	for i := 0; i < 100; i++ {
++		if got := primaryBuilderEnvironment(first); got != expected {
++			t.Fatalf("first environment = %q, want %q", got, expected)
++		}
++		if got := primaryBuilderEnvironment(second); got != expected {
++			t.Fatalf("second environment = %q, want %q", got, expected)
++		}
++	}
++	if got := primaryBuilderEnvironment(nil); got != "" {
++		t.Fatalf("empty environment = %q", got)
++	}
++	const escapedValue = "'a$ b'"
++	if got := primaryBuilderEnvironment(map[string]string{"VALUE": escapedValue}); got != "VALUE="+escapedValue+" " {
++		t.Fatalf("escaped value changed: %q", got)
++	}
++}
++
+ type testConfig struct {
+ 	outDir string
+ }

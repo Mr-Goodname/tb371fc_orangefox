@@ -1,0 +1,307 @@
+diff --git a/keystore2/src/globals.rs b/keystore2/src/globals.rs
+index a05366829322b8bc3decb7f31a0fc7b79d4d2810..f57d63c1fc7be7024ec7aeaaa484438f3252db78 100644
+--- a/keystore2/src/globals.rs
++++ b/keystore2/src/globals.rs
+@@ -52,7 +52,10 @@ use std::sync::{
+     atomic::{AtomicBool, Ordering},
+     Arc, LazyLock, Mutex, RwLock,
+ };
+-use std::{cell::RefCell, sync::Once};
++use std::{
++    cell::RefCell,
++    sync::{Once, OnceLock},
++};
+ use std::{collections::HashMap, path::Path, path::PathBuf};
+ 
+ static DB_INIT: Once = Once::new();
+@@ -68,7 +71,8 @@ static DB_INIT: Once = Once::new();
+ pub fn create_thread_local_db() -> KeystoreDB {
+     let db_path = DB_PATH.read().expect("Could not get the database directory");
+ 
+-    let result = KeystoreDB::new(&db_path, Some(GC.clone()));
++    let gc = if recovery_existing_storage() { None } else { Some(GC.clone()) };
++    let result = KeystoreDB::new(&db_path, gc);
+     let mut db = match result {
+         Ok(db) => db,
+         Err(e) => {
+@@ -79,6 +83,9 @@ pub fn create_thread_local_db() -> KeystoreDB {
+     };
+ 
+     DB_INIT.call_once(|| {
++        if recovery_existing_storage() {
++            return;
++        }
+         info!("Touching Keystore 2.0 database for this first time since boot.");
+         let orphan_limit = if keystore2_flags::faster_rebind_cleanup() { 100_000 } else { 5_000 };
+         info!("Calling cleanup_leftovers({orphan_limit})");
+@@ -148,6 +155,35 @@ impl<T: FromIBinder + ?Sized> Default for DevicesMap<T> {
+ /// The path where keystore stores all its keys.
+ pub static DB_PATH: LazyLock<RwLock<PathBuf>> =
+     LazyLock::new(|| RwLock::new(Path::new("/data/misc/keystore").to_path_buf()));
++/// Set by the daemon entry point before any Binder interfaces are published.
++pub static RECOVERY_BEGIN_ONLY: OnceLock<bool> = OnceLock::new();
++/// Allows one-shot authenticated finish while withholding all plaintext from the client.
++pub static RECOVERY_VERIFY_FINISH: OnceLock<bool> = OnceLock::new();
++/// Enables the diagnostic read-only userdata mount flow.
++pub static RECOVERY_READ_ONLY_MOUNT: OnceLock<bool> = OnceLock::new();
++/// Opens existing storage in Recovery without upgrading or deleting hardware keys.
++pub static RECOVERY_EXISTING_STORAGE: OnceLock<bool> = OnceLock::new();
++
++pub(crate) fn recovery_begin_only() -> bool {
++    RECOVERY_BEGIN_ONLY.get() == Some(&true)
++}
++
++pub(crate) fn recovery_verify_finish() -> bool {
++    RECOVERY_VERIFY_FINISH.get() == Some(&true)
++}
++
++pub(crate) fn recovery_read_only_mount() -> bool {
++    RECOVERY_READ_ONLY_MOUNT.get() == Some(&true)
++}
++
++pub(crate) fn recovery_existing_storage() -> bool {
++    RECOVERY_EXISTING_STORAGE.get() == Some(&true)
++}
++
++pub(crate) fn recovery_preserves_keys() -> bool {
++    recovery_begin_only() || recovery_existing_storage()
++}
++
+ /// Runtime database of unwrapped super keys.
+ pub static SUPER_KEY: LazyLock<Arc<RwLock<SuperKeyManager>>> = LazyLock::new(Default::default);
+ /// Map of KeyMint devices.
+@@ -179,6 +215,9 @@ static GC: LazyLock<Arc<Gc>> = LazyLock::new(|| {
+     Arc::new(Gc::new_init_with(ASYNC_TASK.clone(), || {
+         (
+             Box::new(|uuid, blob| {
++                if recovery_existing_storage() {
++                    return Err(Error::perm()).context(ks_err!("Recovery preserves existing keys"));
++                }
+                 let km_dev = get_keymint_dev_by_uuid(uuid).map(|(dev, _)| dev)?;
+                 let _wp = wd::watch("invalidate key closure: calling IKeyMintDevice::deleteKey");
+                 map_km_error(km_dev.deleteKey(blob))
+diff --git a/keystore2/src/keystore2_main.rs b/keystore2/src/keystore2_main.rs
+index 8093fb03aa76154b2ba8a69bd28ae067da13f5e2..7491821d91145fe06bf0d3ffe43994149473589a 100644
+--- a/keystore2/src/keystore2_main.rs
++++ b/keystore2/src/keystore2_main.rs
+@@ -89,6 +89,26 @@ fn main() {
+         let db_path = Path::new(&dir);
+         *keystore2::globals::DB_PATH.write().expect("Could not lock DB_PATH.") =
+             db_path.to_path_buf();
++        if let Some(mode) = args.next() {
++            assert!(
++                matches!(mode.as_str(), "--recovery-begin-only" | "--recovery-verify-finish" | "--recovery-read-only-mount" | "--recovery-existing-storage")
++                    && db_path == Path::new("/tmp/misc/keystore")
++                    && args.next().is_none(),
++                "Invalid Recovery diagnostic arguments"
++            );
++            if mode == "--recovery-existing-storage" {
++                keystore2::globals::RECOVERY_EXISTING_STORAGE.set(true).expect("Storage mode set twice");
++            } else {
++                keystore2::globals::RECOVERY_BEGIN_ONLY.set(true).expect("Diagnostic mode set twice");
++            }
++            if mode == "--recovery-verify-finish" {
++                keystore2::globals::RECOVERY_VERIFY_FINISH.set(true).expect("Finish mode set twice");
++            }
++            if mode == "--recovery-read-only-mount" {
++                keystore2::globals::RECOVERY_READ_ONLY_MOUNT.set(true).expect("Mount mode set twice");
++            }
++            info!("Recovery storage mode: automatic key upgrades disabled");
++        }
+         IdRotationState::new(db_path)
+     } else {
+         panic!("Must specify a database directory.");
+diff --git a/keystore2/src/maintenance.rs b/keystore2/src/maintenance.rs
+index b192f8439d455c21815b109d73ddd96a02be3551..db61599524e322237d8ca448eab46fb8cee89ea4 100644
+--- a/keystore2/src/maintenance.rs
++++ b/keystore2/src/maintenance.rs
+@@ -380,6 +380,9 @@ impl Maintenance {
+     }
+ 
+     fn delete_all_keys() -> Result<()> {
++        if crate::globals::recovery_existing_storage() {
++            return Err(Error::perm()).context(ks_err!("Recovery preserves existing keys"));
++        }
+         // Security critical permission check. This statement must return on fail.
+         check_keystore_permission(KeystorePerm::DeleteAllKeys)
+             .context(ks_err!("Checking permission"))?;
+diff --git a/keystore2/src/operation.rs b/keystore2/src/operation.rs
+index b4c53ecdbbb41103b83811584462eebec568b790..ae0347934d2b3c0df325856a9b3c61f6a2979ac8 100644
+--- a/keystore2/src/operation.rs
++++ b/keystore2/src/operation.rs
+@@ -373,6 +373,9 @@ impl Operation {
+     /// Implementation of `IKeystoreOperation::updateAad`.
+     /// Refer to the AIDL spec at system/hardware/interfaces/keystore2 for details.
+     fn update_aad(&self, aad_input: &[u8]) -> Result<()> {
++        if crate::globals::recovery_begin_only() {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT)).context("Recovery begin only");
++        }
+         let mut outcome = self.check_active().context("In update_aad")?;
+         Self::check_input_length(aad_input).context("In update_aad")?;
+         self.touch();
+@@ -396,6 +399,9 @@ impl Operation {
+     /// Implementation of `IKeystoreOperation::update`.
+     /// Refer to the AIDL spec at system/hardware/interfaces/keystore2 for details.
+     fn update(&self, input: &[u8]) -> Result<Option<Vec<u8>>> {
++        if crate::globals::recovery_begin_only() {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT)).context("Recovery begin only");
++        }
+         let mut outcome = self.check_active().context("In update")?;
+         Self::check_input_length(input).context("In update")?;
+         self.touch();
+@@ -424,6 +430,16 @@ impl Operation {
+     /// Implementation of `IKeystoreOperation::finish`.
+     /// Refer to the AIDL spec at system/hardware/interfaces/keystore2 for details.
+     fn finish(&self, input: Option<&[u8]>, signature: Option<&[u8]>) -> Result<Option<Vec<u8>>> {
++        let verify_only = crate::globals::recovery_verify_finish();
++        let mount_probe = crate::globals::recovery_read_only_mount();
++        if crate::globals::recovery_begin_only() && !verify_only && !mount_probe {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT)).context("Recovery begin only");
++        }
++        if (verify_only || mount_probe)
++            && (signature.is_some() || !input.is_some_and(|b| (17..=4096).contains(&b.len())))
++        {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT)).context("Invalid one-shot input");
++        }
+         let mut outcome = self.check_active().context("In finish")?;
+         if let Some(input) = input {
+             Self::check_input_length(input).context("In finish")?;
+@@ -437,7 +453,7 @@ impl Operation {
+             .before_finish()
+             .context(ks_err!("Trying to get auth tokens for {:?}", self.owner))?;
+ 
+-        let output = self
++        let mut output = self
+             .update_outcome(&mut outcome, {
+                 let _wp = self.watch("Operation::finish: calling IKeyMintOperation::finish");
+                 map_km_error(self.km_op.finish(
+@@ -450,12 +466,25 @@ impl Operation {
+             })
+             .context(ks_err!("Finish failed for {:?}", self.owner))?;
+ 
++        if verify_only || mount_probe {
++            let expected = input.map_or(0, |bytes| bytes.len() - 16);
++            let correct_size = output.len() == expected;
++            if verify_only || !correct_size {
++                for byte in &mut output {
++                    // SAFETY: byte is a valid exclusive reference to the response buffer.
++                    unsafe { std::ptr::write_volatile(byte, 0) };
++                }
++            }
++            if !correct_size {
++                return Err(Error::Km(ErrorCode::INVALID_ARGUMENT)).context("Unexpected one-shot output size");
++            }
++        }
+         self.auth_info.lock().unwrap().after_finish().context("In finish.")?;
+ 
+         // At this point the operation concluded successfully.
+         *outcome = Outcome::Success;
+ 
+-        if output.is_empty() {
++        if verify_only || output.is_empty() {
+             Ok(None)
+         } else {
+             Ok(Some(output))
+diff --git a/keystore2/src/security_level.rs b/keystore2/src/security_level.rs
+index 0359c870441cd4e6a62bf5943754d15b90ec3050..e9c2aea6e2cec3fe2575455b89ca82045bf5bd9d 100644
+--- a/keystore2/src/security_level.rs
++++ b/keystore2/src/security_level.rs
+@@ -23,7 +23,8 @@ use crate::error::{
+     self, into_logged_binder, map_km_error, wrapped_rkpd_error_to_ks_error, Error, ErrorCode,
+ };
+ use crate::globals::{
+-    get_remotely_provisioned_component_name, DB, ENFORCEMENTS, LEGACY_IMPORTER, SUPER_KEY,
++    get_remotely_provisioned_component_name, recovery_begin_only, DB, ENFORCEMENTS, LEGACY_IMPORTER,
++    SUPER_KEY,
+ };
+ use crate::key_parameter::KeyParameterValue as KsKeyParamValue;
+ use crate::key_parameter::{KeyParameter as KsKeyParam, KmKeyParameter};
+@@ -56,7 +57,8 @@ use android_hardware_security_keymint::aidl::android::hardware::security::keymin
+     HardwareAuthenticatorType::HardwareAuthenticatorType, IKeyMintDevice::IKeyMintDevice,
+     KeyCreationResult::KeyCreationResult, KeyFormat::KeyFormat,
+     KeyMintHardwareInfo::KeyMintHardwareInfo, KeyOrigin::KeyOrigin, KeyParameter::KeyParameter,
+-    KeyParameterValue::KeyParameterValue, SecurityLevel::SecurityLevel, Tag::Tag,
++    KeyParameterValue::KeyParameterValue, KeyPurpose::KeyPurpose, SecurityLevel::SecurityLevel,
++    Tag::Tag,
+ };
+ use android_hardware_security_keymint::binder::{BinderFeatures, Strong, ThreadState};
+ use android_security_metrics::aidl::android::security::metrics::OperationType::OperationType;
+@@ -242,6 +244,11 @@ impl KeystoreSecurityLevel {
+         operation_parameters: &[KeyParameter],
+         forced: bool,
+     ) -> Result<CreateOperationResponse> {
++        let begin_only = recovery_begin_only();
++        if begin_only && key.domain != Domain::BLOB {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT))
++                .context(ks_err!("Recovery diagnostic requires a BLOB descriptor."));
++        }
+         let caller_uid = AppUid::calling();
+         // We use `scoping_blob` to extend the life cycle of the blob loaded from the database,
+         // so that we can use it by reference like the blob provided by the key descriptor.
+@@ -324,6 +331,11 @@ impl KeystoreSecurityLevel {
+             },
+         )?;
+ 
++        if begin_only && purpose != KeyPurpose::DECRYPT {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT))
++                .context(ks_err!("Recovery diagnostic requires a DECRYPT operation."));
++        }
++
+         // Remove Tag::PURPOSE from the operation_parameters, since some keymaster devices return
+         // an error on begin() if Tag::PURPOSE is in the operation_parameters.
+         let op_params: Vec<KeyParameter> =
+@@ -1060,7 +1072,7 @@ impl KeystoreSecurityLevel {
+         // If no upgrade was needed, use the opportunity to reencrypt the blob if required
+         // and if the a key_id_guard is held. Note: key_id_guard can only be Some if no
+         // upgrade was performed above and if one was given in the first place.
+-        if key_blob.force_reencrypt() {
++        if key_blob.force_reencrypt() && !crate::globals::recovery_existing_storage() {
+             if let Some(kid) = key_id_guard {
+                 Self::store_upgraded_keyblob(kid, km_uuid, key_blob, key_blob)
+                     .context(ks_err!("store_upgraded_keyblob failed in forced reencrypt"))?;
+@@ -1105,6 +1117,10 @@ impl KeystoreSecurityLevel {
+         &self,
+         storage_key: &KeyDescriptor,
+     ) -> Result<EphemeralStorageKeyResponse> {
++        if recovery_begin_only() && !crate::globals::recovery_read_only_mount() {
++            return Err(Error::Km(ErrorCode::INVALID_ARGUMENT))
++                .context(ks_err!("Recovery diagnostic does not permit storage key conversion."));
++        }
+         if storage_key.domain != Domain::BLOB {
+             return Err(error::Error::Km(ErrorCode::INVALID_ARGUMENT))
+                 .context(ks_err!("Key must be of Domain::BLOB"));
+@@ -1131,7 +1147,7 @@ impl KeystoreSecurityLevel {
+             Ok(result) => {
+                 Ok(EphemeralStorageKeyResponse { ephemeralKey: result, upgradedBlob: None })
+             }
+-            Err(error::Error::Km(ErrorCode::KEY_REQUIRES_UPGRADE)) => {
++            Err(error::Error::Km(ErrorCode::KEY_REQUIRES_UPGRADE)) if !crate::globals::recovery_preserves_keys() => {
+                 let upgraded_blob = {
+                     let _wp = self.watch("IKeystoreSecurityLevel::convert_storage_key_to_ephemeral: calling IKeyMintDevice::upgradeKey");
+                     map_km_error(km_dev.upgradeKey(key_blob, &[]))
+@@ -1155,6 +1171,9 @@ impl KeystoreSecurityLevel {
+     }
+ 
+     fn delete_key(&self, key: &KeyDescriptor) -> Result<()> {
++        if crate::globals::recovery_existing_storage() {
++            return Err(Error::perm()).context(ks_err!("Recovery preserves existing keys"));
++        }
+         if key.domain != Domain::BLOB {
+             return Err(error::Error::Km(ErrorCode::INVALID_ARGUMENT))
+                 .context(ks_err!("delete_key: Key must be of Domain::BLOB"));
+diff --git a/keystore2/src/utils.rs b/keystore2/src/utils.rs
+index b27a3c0968cc359a9862bc1a53283b6553f94d24..eda064997e9061fe01dbdcecc12a4eee548b6d59 100644
+--- a/keystore2/src/utils.rs
++++ b/keystore2/src/utils.rs
+@@ -413,6 +413,11 @@ where
+     KmOp: Fn(&[u8]) -> Result<T, Error>,
+     NewBlobHandler: FnOnce(&[u8]) -> Result<()>,
+ {
++    if crate::globals::recovery_preserves_keys() {
++        return km_op(key_blob).map(|result| (result, None)).context(ks_err!(
++            "Recovery diagnostic operation failed (no upgrade or migration attempted)."
++        ));
++    }
+     match km_op(key_blob) {
+         Err(Error::Km(ErrorCode::KEY_REQUIRES_UPGRADE)) => upgrade_keyblob_and_perform_op(
+             km_dev,

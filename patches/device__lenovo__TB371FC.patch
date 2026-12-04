@@ -1,0 +1,654 @@
+diff --git a/Android.mk b/Android.mk
+index c695210b8c295df5980f2c4119811e057c519dec..d368d9202683da647b6c64c6f015a5d896155752 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -8,5 +8,8 @@
+ LOCAL_PATH := $(call my-dir)
+ 
+ ifeq ($(TARGET_DEVICE),TB371FC)
+-include $(call all-subdir-makefiles,$(LOCAL_PATH))
++# Soong's restricted Make scan only exposes this device's entry point.
++tb371fc_qti_a17_mk := $(LOCAL_PATH)/recovery/qti-a17/Android.mk
++include $(filter-out $(tb371fc_qti_a17_mk),$(call all-subdir-makefiles))
++include $(tb371fc_qti_a17_mk)
+ endif
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 11972fff796da2f80bb7f5f37fa8f2acec41c215..b89228b05081ef94fa100fd31acf602429d40db8 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -49,6 +49,9 @@ TARGET_SCREEN_DENSITY := 340
+ BOARD_BOOTIMG_HEADER_VERSION := 2
+ BOARD_KERNEL_BASE := 0x00000000
+ BOARD_KERNEL_CMDLINE := console=ttyMSM0,115200n8 earlycon=msm_geni_serial,0xa90000 androidboot.hardware=qcom androidboot.console=ttyMSM0 androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 androidboot.usbcontroller=a600000.dwc3 swiotlb=2048 loop.max_part=7 cgroup.memory=nokmem,nosocket reboot=panic_warm buildvariant=user
++ifeq ($(TB371FC_A17_USB_TRACE),true)
++BOARD_KERNEL_CMDLINE += androidboot.tb371fc_usb_trace=1 trace_event=dwc3:dwc3_event,dwc3:dwc3_ctrl_req
++endif
+ BOARD_KERNEL_PAGESIZE := 4096
+ BOARD_RAMDISK_OFFSET := 0x01000000
+ BOARD_KERNEL_TAGS_OFFSET := 0x00000100
+@@ -66,17 +69,17 @@ BOARD_INCLUDE_RECOVERY_DTBO := true
+ 
+ # Partitions
+ BOARD_FLASH_BLOCK_SIZE := 262144 # (BOARD_KERNEL_PAGESIZE * 64)
+-BOARD_BOOTIMAGE_PARTITION_SIZE := 104857600
++BOARD_BOOTIMAGE_PARTITION_SIZE := 100663296
+ BOARD_RECOVERYIMAGE_PARTITION_SIZE := 104857600
+ BOARD_HAS_LARGE_FILESYSTEM := true
+ BOARD_SYSTEMIMAGE_PARTITION_TYPE := ext4
+ BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
+ BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
+ TARGET_COPY_OUT_VENDOR := vendor
+-BOARD_SUPER_PARTITION_SIZE := 9126805504 # TODO: Fix hardcoded value
++BOARD_SUPER_PARTITION_SIZE := 12884901888
+ BOARD_SUPER_PARTITION_GROUPS := lenovo_dynamic_partitions
+ BOARD_LENOVO_DYNAMIC_PARTITIONS_PARTITION_LIST := system system_ext product vendor odm
+-BOARD_LENOVO_DYNAMIC_PARTITIONS_SIZE := 9122611200 # TODO: Fix hardcoded value
++BOARD_LENOVO_DYNAMIC_PARTITIONS_SIZE := 12876513280
+ 
+ # Platform
+ TARGET_BOARD_PLATFORM := kona
+@@ -92,48 +95,67 @@ BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 1
+ # Encryption
+ BOARD_USES_METADATA_PARTITION := true
+ BOARD_USES_QCOM_FBE_DECRYPTION := true
+-PLATFORM_VERSION := 99.87.36
+-PLATFORM_VERSION_LAST_STABLE := $(PLATFORM_VERSION)
+-PLATFORM_SECURITY_PATCH := 2099-12-31
++# Use the platform source defaults for version and security patch metadata.
+ PRODUCT_ENFORCE_VINTF_MANIFEST := true
+-VENDOR_SECURITY_PATCH := $(PLATFORM_SECURITY_PATCH)
+ 
+ # Recovery
+ TARGET_OTA_ASSERT_DEVICE := TB371FC
+ TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+ TARGET_USERIMAGES_USE_EXT4 := true
+ TARGET_USERIMAGES_USE_F2FS := true
++# The original 4.19 kernel and stock QSEE HAL still require /dev/ion.
++ifeq ($(TARGET_PRODUCT):$(TARGET_BUILD_VARIANT):$(PLATFORM_SDK_VERSION),twrp_TB371FC:user:37)
++$(call soong_config_set_bool,tb371fc_recovery,legacy_ion,true)
++TARGET_RECOVERY_DEVICE_MODULES += libion.recovery
++else
++TARGET_RECOVERY_DEVICE_MODULES += libion
++RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libion.so
++endif
+ TARGET_RECOVERY_DEVICE_MODULES += \
+-    libion \
+     libxml2 \
+ 	vendor.display.config@1.0 \
+ 	vendor.display.config@2.0
+ 
+-# Security patch level
+-VENDOR_SECURITY_PATCH := 2021-08-01
+ 
+-# Hack: prevent anti rollback
+-PLATFORM_SECURITY_PATCH := 2099-12-31
+-VENDOR_SECURITY_PATCH := 2099-12-31
+-PLATFORM_VERSION := 16.1.0
+ 
+ # Extras
+ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
++# Vendor SPL from the shipped TB371FC vendor build; independent of platform/boot SPL.
++VENDOR_SECURITY_PATCH := 2024-02-05
++
++# Label the built-in display node for the standalone A17 Recovery product.
++ifeq ($(TARGET_PRODUCT):$(TARGET_BUILD_VARIANT),twrp_TB371FC:user)
++BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/recovery/sepolicy
++endif
++
++# Explicitly opt in to the A16 domain comparison on standalone A17 Recovery.
++ifeq ($(TARGET_PRODUCT):$(TARGET_BUILD_VARIANT):$(PLATFORM_SDK_VERSION),twrp_TB371FC:user:37)
++ifeq ($(TB371FC_A17_A16_PERMISSIVE_DIAGNOSTIC),true)
++$(call soong_config_set,tb371fc_recovery_diagnostics,a16_permissive,true)
++ifeq ($(TB371FC_A17_VISIBLE_BOOT_PHASES):$(TB371FC_A17_METADATA_MOUNT_TRACE),true:true)
++$(call soong_config_set_bool,tb371fc_recovery_diagnostics,metadata_mount_trace,true)
++endif
++endif
++endif
+ 
+ # TWRP Configuration
+ RECOVERY_TOUCHSCREEN_FLIP_Y := true
+ RECOVERY_TOUCHSCREEN_SWAP_XY := true
+ RECOVERY_LIBRARY_SOURCE_FILES += \
+-    $(TARGET_OUT_SHARED_LIBRARIES)/libion.so \
+     $(TARGET_OUT_SHARED_LIBRARIES)/libxml2.so \
+     $(TARGET_OUT_SYSTEM_EXT_SHARED_LIBRARIES)/vendor.display.config@1.0.so \
+     $(TARGET_OUT_SYSTEM_EXT_SHARED_LIBRARIES)/vendor.display.config@2.0.so
+-TW_THEME := landscape_hdpi
++# The built-in DRM panel already scans out at 2944x1840 with the camera at the top.
++TW_THEME := portrait_hdpi
++TW_ROTATION := 0
+ TW_EXTRA_LANGUAGES := true
+ TW_INPUT_BLACKLIST := "hbtp_vm"
+ TW_USE_TOOLBOX := true
+-TW_USE_FSCRYPT_POLICY := 1
++TW_USE_FSCRYPT_POLICY := 2
+ TW_INCLUDE_CRYPTO := true
++# Preserve the exact Keymaster HAL version in Lenovo VINTF; use 4.1 as fallback.
++OF_NO_KEYMASTER_VER_4X := 1
++OF_DEFAULT_KEYMASTER_VERSION := 4.1
+ TW_INCLUDE_FASTBOOTD := true
+ TW_EXCLUDE_APEX := true
+ TW_EXCLUDE_DEFAULT_USB_INIT := true
+diff --git a/device.mk b/device.mk
+index ee9dd0786e1752151d2de765cd3627517fb29c0f..2a4473d150992949e188ef32afaa52d3745a7f8b 100644
+--- a/device.mk
++++ b/device.mk
+@@ -10,10 +10,54 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
+ $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
+ 
+ # Installs gsi keys into ramdisk, to boot a GSI with verified boot.
+-$(call inherit-product, $(SRC_TARGET_DIR)/product/gsi_keys.mk)
++$(call inherit-product, $(SRC_TARGET_DIR)/product/developer_gsi_keys.mk)
+ 
+ LOCAL_PATH := device/lenovo/TB371FC
+ 
++# Android 17 does not copy the device recovery/root tree implicitly.
++# Stage the init imports through the normal checked PRODUCT_COPY_FILES rule.
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/recovery/root/init.recovery.qcom.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.qcom.rc \
++    $(LOCAL_PATH)/recovery/root/init.recovery.usb.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.usb.rc
++
++# An explicit install graph replaces the legacy implicit device recovery/root copy.
++# Normal Android HAL files remain outside the independent Recovery product.
++ifeq ($(TARGET_PRODUCT),twrp_TB371FC)
++PRODUCT_COPY_FILES += \
++    system/hwservicemanager/hwservicemanager_no_max.xml:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/vintf/manifest.xml \
++    $(LOCAL_PATH)/recovery/qti-a17/vendor-manifest.xml:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/etc/vintf/manifest.xml \
++    $(LOCAL_PATH)/recovery/root/vendor/etc/gpfspath_oem_config.xml:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/etc/gpfspath_oem_config.xml
++PRODUCT_PACKAGES += \
++    tb371fc_a17_qseecomd \
++    tb371fc_a17_android.hardware.keymaster@4.1-service-qti \
++    tb371fc_a17_libQSEEComAPI \
++    tb371fc_a17_libStDrvInt \
++    tb371fc_a17_libdiag \
++    tb371fc_a17_libdrmfs \
++    tb371fc_a17_libdrmtime \
++    tb371fc_a17_libGPreqcancel \
++    tb371fc_a17_libGPreqcancel_svc \
++    tb371fc_a17_libkeymasterdeviceutils \
++    tb371fc_a17_libkeymasterutils \
++    tb371fc_a17_libqcbor \
++    tb371fc_a17_libqisl \
++    tb371fc_a17_libqtikeymaster4 \
++    tb371fc_a17_librpmb \
++    tb371fc_a17_libspcom \
++    tb371fc_a17_libspl \
++    tb371fc_a17_libssd \
++    tb371fc_a17_libtime_genoff
++endif
++
++# Early ueventd loads the original firmware for the two Novatek panel families.
++ifeq ($(TARGET_PRODUCT),twrp_TB371FC)
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/recovery/root/vendor/firmware/novatek_ts_fw_boe.bin:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/firmware/novatek_ts_fw_boe.bin \
++    $(LOCAL_PATH)/recovery/root/vendor/firmware/novatek_ts_fw_boe_6.bin:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/firmware/novatek_ts_fw_boe_6.bin \
++    $(LOCAL_PATH)/recovery/root/vendor/firmware/novatek_ts_tm_fw.bin:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/firmware/novatek_ts_tm_fw.bin \
++    $(LOCAL_PATH)/recovery/root/vendor/firmware/novatek_ts_tm_fw_6.bin:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/firmware/novatek_ts_tm_fw_6.bin
++endif
++
+ # A/B
+ AB_OTA_POSTINSTALL_CONFIG += \
+     RUN_POSTINSTALL_system=true \
+diff --git a/recovery.fstab b/recovery.fstab
+index 03e2b490a8afa30c643744fc4b4802ce74bab017..892bb8cc3e9dc746673bfcda88666f88558888ed 100644
+--- a/recovery.fstab
++++ b/recovery.fstab
+@@ -5,7 +5,7 @@ product                                                 /product               e
+ vendor                                                  /vendor                ext4    ro,barrier=1,discard                                 wait,slotselect,avb,logical,first_stage_mount
+ odm                                                     /odm                   ext4    ro,barrier=1,discard                                 wait,slotselect,avb,logical,first_stage_mount
+ /dev/block/bootdevice/by-name/metadata                  /metadata              ext4    noatime,nosuid,nodev,discard                         wait,check,formattable,first_stage_mount
+-/dev/block/bootdevice/by-name/userdata                  /data                  f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt    latemount,wait,check,formattable,encryptable=footer,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs
++/dev/block/bootdevice/by-name/userdata                  /data                  f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt    latemount,wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs
+ /dev/block/mmcblk0p1                                    /external_sd           auto    defaults                                             defaults
+ /dev/block/bootdevice/by-name/boot                      /boot                  emmc    defaults                                             defaults
+-/dev/block/bootdevice/by-name/misc                      /misc                  emmc    defaults                                             defaults
+\ No newline at end of file
++/dev/block/bootdevice/by-name/misc                      /misc                  emmc    defaults                                             defaults
+diff --git a/recovery/qti-a17/Android.mk b/recovery/qti-a17/Android.mk
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4851f3021c2ccf72b0da3ddc79c850f59159889
+--- /dev/null
++++ b/recovery/qti-a17/Android.mk
+@@ -0,0 +1,311 @@
++# SPDX-License-Identifier: Apache-2.0
++# TB371FC fixed device-tree inputs; never rewrite the compiled vendor ELF files.
++LOCAL_PATH := $(call my-dir)
++
++ifeq ($(TARGET_DEVICE):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),TB371FC:37:user)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_qseecomd
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := qseecomd
++LOCAL_MODULE_SUFFIX :=
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/bin
++LOCAL_SRC_FILES := ../root/system/bin/qseecomd
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libcutils libutils liblog tb371fc_a17_libQSEEComAPI tb371fc_a17_libdrmfs libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_android.hardware.keymaster@4.1-service-qti
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := android.hardware.keymaster@4.1-service-qti
++LOCAL_MODULE_SUFFIX :=
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/bin
++LOCAL_SRC_FILES := ../root/system/bin/android.hardware.keymaster@4.1-service-qti
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := liblog libcutils libbase libutils libhardware libhidlbase android.hardware.keymaster@4.0 android.hardware.keymaster@4.1 tb371fc_a17_libqtikeymaster4 libcrypto libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libQSEEComAPI
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libQSEEComAPI
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libQSEEComAPI.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libion libcutils libutils liblog libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libStDrvInt
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libStDrvInt
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libStDrvInt.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := liblog libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libdiag
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libdiag
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libdiag.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := liblog libcutils libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libdrmfs
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libdrmfs
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libdrmfs.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libutils libcutils tb371fc_a17_libdiag liblog tb371fc_a17_libQSEEComAPI libxml2 libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libdrmtime
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libdrmtime
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libdrmtime.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libutils libcutils tb371fc_a17_libdiag liblog tb371fc_a17_libQSEEComAPI tb371fc_a17_libtime_genoff libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libGPreqcancel
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libGPreqcancel
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libGPreqcancel.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libutils libcutils tb371fc_a17_libdiag liblog tb371fc_a17_libQSEEComAPI tb371fc_a17_libGPreqcancel_svc libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libGPreqcancel_svc
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libGPreqcancel_svc
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libGPreqcancel_svc.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libutils libcutils liblog libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libkeymasterdeviceutils
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libkeymasterdeviceutils
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libkeymasterdeviceutils.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libion libcutils tb371fc_a17_libQSEEComAPI liblog libcrypto tb371fc_a17_libspcom libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libkeymasterutils
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libkeymasterutils
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libkeymasterutils.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libcutils tb371fc_a17_libQSEEComAPI liblog libcrypto libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libqcbor
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libqcbor
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libqcbor.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := liblog libutils libcutils libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libqisl
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libqisl
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libqisl.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libcutils liblog tb371fc_a17_libQSEEComAPI libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libqtikeymaster4
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libqtikeymaster4
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libqtikeymaster4.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := liblog libcrypto libhidlbase libutils libcutils tb371fc_a17_libkeymasterdeviceutils tb371fc_a17_libkeymasterutils libbase tb371fc_a17_libqcbor android.hardware.keymaster@4.0 android.hardware.keymaster@4.1 libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_librpmb
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := librpmb
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/librpmb.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libutils tb371fc_a17_libQSEEComAPI liblog libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libspcom
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libspcom
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libspcom.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libion libutils libcutils liblog libcrypto libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libspl
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libspl
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libspl.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libcutils liblog tb371fc_a17_libQSEEComAPI libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libssd
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libssd
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libssd.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libutils libcutils tb371fc_a17_libdiag liblog tb371fc_a17_libQSEEComAPI libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_libtime_genoff
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := libtime_genoff
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64
++LOCAL_SRC_FILES := ../root/vendor/lib64/libtime_genoff.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := libcutils liblog libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++endif
+diff --git a/recovery/qti-a17/vendor-manifest.xml b/recovery/qti-a17/vendor-manifest.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..43eade9137680724ed18576846154eba1eac099f
+--- /dev/null
++++ b/recovery/qti-a17/vendor-manifest.xml
+@@ -0,0 +1,8 @@
++<manifest version="2.0" type="device" target-level="5">
++    <!-- Existing TB371FC vendor HAL instance, not a new API or software replacement. -->
++    <hal format="hidl">
++        <name>android.hardware.keymaster</name>
++        <transport>hwbinder</transport>
++        <fqname>@4.1::IKeymasterDevice/default</fqname>
++    </hal>
++</manifest>
+diff --git a/recovery/root/init.recovery.qcom.rc b/recovery/root/init.recovery.qcom.rc
+index c57db59b5302bd91c0b6249127cb93d5cd5d3c44..4326b3ed909bf313c198b5fbac1eeb527fc80e60 100644
+--- a/recovery/root/init.recovery.qcom.rc
++++ b/recovery/root/init.recovery.qcom.rc
+@@ -12,10 +12,18 @@ on post-fs
+     start boot-hal-1-1
+ 
+ on property:ro.boot.usbcontroller=*
+-    setprop sys.usb.controller ${ro.boot.usbcontroller}
+-    wait /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode
+-    write /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode peripheral
++    # The Type-C extcon supplies VBUS and USB data-role events to DWC3.
+     wait /sys/class/udc/${ro.boot.usbcontroller} 1
++    setprop sys.usb.controller ${ro.boot.usbcontroller}
+ 
+ on boot
+-    start health-hal-2-1
+\ No newline at end of file
++    start health-hal-2-1
++    # Arm the Novatek hardware gesture before the display is blanked.
++    # The touch driver reports a wake gesture as KEY_POWER.
++    wait /proc/gesture_control 2
++    write /proc/gesture_control 1
++
++on property:ro.boot.tb371fc_usb_trace=1
++    mount tracefs tracefs /sys/kernel/tracing
++    write /sys/kernel/tracing/events/dwc3/dwc3_writel/filter "offset == 0xc704 || offset == 0xc708"
++    write /sys/kernel/tracing/events/dwc3/dwc3_writel/enable 1
+diff --git a/recovery/root/init.recovery.usb.rc b/recovery/root/init.recovery.usb.rc
+index 833799064edf3cfdd921b60e6b902421b94f039e..2aaf066998cf3a5175daf079a732414aafcfc85b 100644
+--- a/recovery/root/init.recovery.usb.rc
++++ b/recovery/root/init.recovery.usb.rc
+@@ -41,45 +41,22 @@ on init
+ on post-fs
+ 	mkdir /dev/usb-ffs/mtp 0770 mtp mtp
+ 	mount functionfs mtp /dev/usb-ffs/mtp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
+-	mount functionfs adb /dev/usb-ffs/adb rmode=0770,fmode=0660,uid=2000,gid=1000,no_disconnect=1
+-
+-on property:sys.usb.config=none && property:sys.usb.configfs=1
+-	rm /config/usb_gadget/g1/configs/b.1/f1
+-	rm /config/usb_gadget/g1/configs/b.1/f2
+-
+-on property:init.svc.adbd=stopped
+-	setprop sys.usb.ffs.ready 0
+-
+-on property:sys.usb.config=mtp && property:sys.usb.configfs=1
+-	start adbd
+ 
+ on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
+ 	start adbd
+ 
+-on property:sys.usb.ffs.ready=1 && property:sys.usb.config=adb && property:sys.usb.configfs=1
+-	write /config/usb_gadget/g1/idProduct 0xD001
+-	write /config/usb_gadget/g1/iManufacturer ${ro.product.manufacturer}
+-	write /config/usb_gadget/g1/iSerial ${ro.serialno}
+-	write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+-	symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+-	write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+-	setprop sys.usb.state ${sys.usb.config}
+-
+-on property:sys.usb.ffs.ready=1 && property:sys.usb.config=mtp && property:sys.usb.configfs=1
++on property:sys.usb.ffs.mtp.ready=1 && property:sys.usb.config=mtp && property:sys.usb.configfs=1 && property:sys.usb.controller=*
+ 	#write /config/usb_gadget/g1/idProduct 0xFF40 # lenovo
+ 	write /config/usb_gadget/g1/idProduct 0x4EE1
+-	write /config/usb_gadget/g1/iManufacturer ${ro.product.manufacturer}
+-	write /config/usb_gadget/g1/iSerial ${ro.serialno}
+ 	write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp"
+ 	symlink /config/usb_gadget/g1/functions/ffs.mtp /config/usb_gadget/g1/configs/b.1/f1
+ 	write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+ 	setprop sys.usb.state ${sys.usb.config}
+ 
+-on property:sys.usb.ffs.ready=1 && property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1
++# Bind the composite gadget only after both clients have written FunctionFS descriptors.
++on property:sys.usb.ffs.ready=1 && property:sys.usb.ffs.mtp.ready=1 && property:sys.usb.config=mtp,adb && property:sys.usb.configfs=1 && property:sys.usb.controller=*
+ 	#write /config/usb_gadget/g1/idProduct 0xFF48 # lenovo
+ 	write /config/usb_gadget/g1/idProduct 0x4EE2
+-	write /config/usb_gadget/g1/iManufacturer ${ro.product.manufacturer}
+-	write /config/usb_gadget/g1/iSerial ${ro.serialno}
+ 	write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp,adb"
+ 	symlink /config/usb_gadget/g1/functions/ffs.mtp /config/usb_gadget/g1/configs/b.1/f1
+ 	symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
+diff --git a/recovery/sepolicy/file_contexts b/recovery/sepolicy/file_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..09cba0daf44b43a47960561bb637cedf529f9585
+--- /dev/null
++++ b/recovery/sepolicy/file_contexts
+@@ -0,0 +1 @@
++/dev/dri/card0	-c	u:object_r:graphics_device:s0
+diff --git a/recovery/sepolicy/genfs_contexts b/recovery/sepolicy/genfs_contexts
+new file mode 100644
+index 0000000000000000000000000000000000000000..930726ff29294149caeaaf84525465f08b518d7c
+--- /dev/null
++++ b/recovery/sepolicy/genfs_contexts
+@@ -0,0 +1 @@
++genfscon proc /gesture_control u:object_r:proc_tb371fc_touch_wake:s0
+diff --git a/recovery/sepolicy/tb371fc_touch_wake.te b/recovery/sepolicy/tb371fc_touch_wake.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..152f3a82ae7f1e7496612ffdba4926851d02ace0
+--- /dev/null
++++ b/recovery/sepolicy/tb371fc_touch_wake.te
+@@ -0,0 +1,3 @@
++# The standalone recovery init configures the Novatek wake gesture at boot.
++type proc_tb371fc_touch_wake, fs_type, proc_type;
++allow init proc_tb371fc_touch_wake:file { getattr open write };
+diff --git a/twrp_TB371FC.mk b/twrp_TB371FC.mk
+index a88e27e824a5152969a0f036c04e2dca4e09a078..d94be8cdbc2605b9e1c72512277da02d66ef0035 100644
+--- a/twrp_TB371FC.mk
++++ b/twrp_TB371FC.mk
+@@ -19,7 +19,4 @@ PRODUCT_MANUFACTURER := lenovo
+ 
+ PRODUCT_GMS_CLIENTID_BASE := android-lenovo
+ 
+-PRODUCT_BUILD_PROP_OVERRIDES += \
+-    PRIVATE_BUILD_DESC="TB371FC_PRC-user 14 UKQ1.231222.001 ZUI_16.0.474_241129_PRC release-keys"
+-
+-BUILD_FINGERPRINT := Lenovo/TB371FC_PRC/TB371FC:14/UKQ1.231222.001/ZUI_16.0.474_241129_PRC:user/release-keys
++# Recovery build identity comes from the actual A17 platform build.

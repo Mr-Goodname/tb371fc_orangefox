@@ -1,0 +1,97 @@
+{
+  "image": {
+    "filename": "OrangeFox-TB371FC-Android17-recovery-0073.img",
+    "bytes": 88641536,
+    "sha256": "c094d92ffe41b9376ab434563501a393f98de10f01d2db260f4e95b8d75118ab"
+  },
+  "device_tree_binary_inputs": [
+    {
+      "file": "device/lenovo/TB371FC/prebuilt/kernel",
+      "sha256": "ef9e7b5cdb9ef3c66977a04d6b6e21cf83e83f2f45476390c861827d1bb1cf0f"
+    },
+    {
+      "file": "device/lenovo/TB371FC/prebuilt/dtb.img",
+      "sha256": "cb0f50f13fd70b5dcd0b12d330ae09d070ae4d6f20f4873b1a9815883726ee0e"
+    },
+    {
+      "file": "device/lenovo/TB371FC/prebuilt/dtbo.img",
+      "sha256": "279910628e61cad149ccdb16ae0aa0a3a2f46441e21132ac3a1323e565219679"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/system/bin/qseecomd",
+      "sha256": "4d00ea20d90e5d499b2eb0508a99ac8287e0baeb981bdc668cbb003655e195c1"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/system/bin/android.hardware.keymaster@4.1-service-qti",
+      "sha256": "8937ce65e634d26d57d529ac1e8375735085d6bca58d2be95de3a582f51f9a02"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libQSEEComAPI.so",
+      "sha256": "9eb8f64786212d93fb213732f5309e7190605e4858b357270a1c06aa3a7b0a6f"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libStDrvInt.so",
+      "sha256": "a8ce129f20ed7e8bcd3aae541a010679cea3500e981007d73af6358c99f2cb21"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libdiag.so",
+      "sha256": "662f359c5bfb0388191ede3c8bcffe84b20093134dfe435ac8657b6353c59caa"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libdrmfs.so",
+      "sha256": "f459fffb147cf37654ea6cebf732b8ddffb93bcfa76450d3cdec1dbfabe99bbc"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libdrmtime.so",
+      "sha256": "b08ad194419fadcd1d65ce48d5cd008c6e648420888845953869b3e6e4a7b892"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libGPreqcancel.so",
+      "sha256": "cc7409f25627dc65673a16e4790a02dd7bced99085d32efc4775a8e9e13ec727"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libGPreqcancel_svc.so",
+      "sha256": "2d4b63215de63bda91f957c6e8dec96b751f6c76c76a97dd577904e409ce2eda"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libkeymasterdeviceutils.so",
+      "sha256": "b680f108dd88fe36f8e3dbee0c322dcef22716ade4a646dc5eaf519b0d6e49f0"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libkeymasterutils.so",
+      "sha256": "8d92872bfe7aead75eecece9206dae52ec2087d6e669ac7f7d2136831def78ba"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libqcbor.so",
+      "sha256": "a837390f4a9a1a8d02d16e304464905e6210d3e27f5359e2fc36ddbfebdb2513"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libqisl.so",
+      "sha256": "09ab0d22fecd9fe8a0010e67e7e092f4a48f2e9b4070b92b3a988a1cd51c4cba"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libqtikeymaster4.so",
+      "sha256": "7c408e9f831d7a756132270c5c8e8366d6f45aa83a961d9a0a35c5a9e33b75bc"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/librpmb.so",
+      "sha256": "55067bc7775b61d2b7a36e7149d19563b0904e51b867933bc78f42daf87ea5ea"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libspcom.so",
+      "sha256": "a372601ab0ee3082f7a8553bb1108c15a6c8502fc588f1151d5b7864c0402215"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libspl.so",
+      "sha256": "3d9e672d5a0ea8351f5d6f826b5467905a57733586290d63d8368ac796a23abb"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libssd.so",
+      "sha256": "c7c96d3031f3f6e359716de52557efd34c361e41b32e5af801eeed45651e92da"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libtime_genoff.so",
+      "sha256": "75e7636036249f4013d647a97de6ecb4aadadf09f59bb20b9f510fbeab6d8be3"
+    }
+  ]
+}

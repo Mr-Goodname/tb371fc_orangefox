@@ -1,0 +1,74 @@
+diff --git a/Android.bp b/Android.bp
+index 2693e4abf841322b1a647b7c9e02baf04f9e7ae1..48fa609bdf6b73fb190048438397a4669dbffa84 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -8,3 +8,20 @@ license {
+     license_kinds: ["SPDX-license-identifier-BSD-3-Clause"],
+     license_text: ["LICENSE"],
+ }
++
++soong_config_string_variable {
++    name: "protected_content",
++    values: ["intel"],
++}
++
++soong_config_module_type {
++    name: "rust_defaults_cros_libva_protected_content",
++    module_type: "rust_defaults",
++    config_namespace: "cros_libva_config",
++    variables: ["protected_content"],
++    properties: [
++        "cflags",
++        "features",
++        "header_libs",
++    ],
++}
+diff --git a/android/Android.bp b/android/Android.bp
+index 47fc1b98b6baaff6a186018d923edf27c916979c..1c77e978be022e7150c5a0b18cd82fc557232afa 100644
+--- a/android/Android.bp
++++ b/android/Android.bp
+@@ -7,19 +7,19 @@ package {
+ }
+ 
+ soong_config_module_type_import {
+-    from: "system/desktop/cros-codecs/Android.bp",
++    from: "external/rust/cros-libva/Android.bp",
+     module_types: [
+-        "rust_defaults_cros_codecs_protected_content",
++        "rust_defaults_cros_libva_protected_content",
+     ],
+ }
+ 
+-rust_defaults_cros_codecs_protected_content {
++rust_defaults_cros_libva_protected_content {
+     name: "cros_libva_protected_content_rust_bindgen_defaults",
+     soong_config_variables: {
+         protected_content: {
+             intel: {
+                 header_libs: [
+-                    "//vendor/intel/widevine/oemcrypto:libva_protected_content_headers",
++                    "//vendor/intel/desktop/widevine/oemcrypto:libva_protected_content_headers",
+                 ],
+                 cflags: ["-DINTEL_PROTECTED_CONTENT_HEADERS"],
+            },
+diff --git a/lib/Android.bp b/lib/Android.bp
+index ecf574a7fa4426b4b8108d568cda61e6cf0d1003..5861f22c7ebcb5ba1948a316c3122f3d3f466979 100644
+--- a/lib/Android.bp
++++ b/lib/Android.bp
+@@ -10,13 +10,13 @@ package {
+ }
+ 
+ soong_config_module_type_import {
+-    from: "system/desktop/cros-codecs/Android.bp",
++    from: "external/rust/cros-libva/Android.bp",
+     module_types: [
+-        "rust_defaults_cros_codecs_protected_content",
++        "rust_defaults_cros_libva_protected_content",
+     ],
+ }
+ 
+-rust_defaults_cros_codecs_protected_content {
++rust_defaults_cros_libva_protected_content {
+     name: "cros_libva_protected_content_rust_library_defaults",
+     soong_config_variables: {
+         protected_content: {

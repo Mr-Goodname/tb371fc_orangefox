@@ -1,0 +1,12 @@
+diff --git a/Android.bp b/Android.bp
+index df6db0ba032a2e968669d242ca3fd6e90ec3c48b..814f1abb21227263be45b1180f7608975cca1275 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -202,6 +202,7 @@ cc_library {
+         "//device/google/cuttlefish/host/libs/screen_connector",
+         "//external/igt-gpu-tools",
+         "//external/cairo",
++        "//bootable/recovery/minuitwrp",
+         "//external/pdfium",
+         "//external/skia",
+         "//frameworks/base/core/jni",

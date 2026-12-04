@@ -1,0 +1,59 @@
+diff --git a/Android.bp b/Android.bp
+index c7bdd5435733f34a4cd34857ec01f585bf962db8..0a5ede538e603d76dca8c0dc400c8b08edd31b39 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -741,11 +741,37 @@ se_policy_cil {
+     recovery: true,
+ }
+ 
+-se_policy_binary {
++soong_config_module_type {
++    name: "tb371fc_recovery_policy_binary",
++    module_type: "se_policy_binary",
++    config_namespace: "tb371fc_recovery_diagnostics",
++    bool_variables: ["a16_permissive"],
++    properties: [
++        "permissive_domains_on_user_builds",
++        "srcs",
++    ],
++}
++
++tb371fc_recovery_policy_binary {
+     name: "sepolicy.recovery",
+     srcs: [":recovery_sepolicy.cil"],
+     stem: "sepolicy",
+     recovery: true,
++    soong_config_variables: {
++        a16_permissive: {
++            srcs: ["tb371fc_a16_permissive_diagnostic.cil"],
++            permissive_domains_on_user_builds: [
++                "adbd",
++                "fastbootd",
++                "init",
++                "logd",
++                "postinstall",
++                "recovery",
++                "su",
++                "ueventd",
++            ],
++        },
++    },
+ }
+ 
+ //////////////////////////////////
+diff --git a/tb371fc_a16_permissive_diagnostic.cil b/tb371fc_a16_permissive_diagnostic.cil
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d864dac01f668a7fbc1cecbc93463ce7987cc70
+--- /dev/null
++++ b/tb371fc_a16_permissive_diagnostic.cil
+@@ -0,0 +1,10 @@
++; TB371FC A17 standalone Recovery comparison only. Never part of default builds.
++; Reproduces the permissive domain set of the A16 OrangeFox baseline (394d145c).
++(typepermissive adbd)
++(typepermissive fastbootd)
++(typepermissive init)
++(typepermissive logd)
++(typepermissive postinstall)
++(typepermissive recovery)
++(typepermissive su)
++(typepermissive ueventd)

@@ -1,0 +1,44 @@
+diff --git a/Android.bp b/Android.bp
+index c7150c6cc70f29fd4fcc42d3faa343e757801b0f..2e83629c7c3f95c3e80c9890acc6f7bc211080c1 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -56,6 +56,7 @@ cc_defaults {
+ 
+ cc_library_static {
+     name: "libhwservicemanager",
++    recovery_available: true,
+     host_supported: true,
+     defaults: [
+         "hwservicemanager_defaults",
+@@ -79,6 +80,7 @@ cc_defaults {
+ 
+ cc_library_static {
+     name: "libtokenmanager",
++    recovery_available: true,
+     defaults: [
+         "hwservicemanager_defaults",
+         "libtokenmanager_shared_libs",
+@@ -112,6 +114,23 @@ cc_binary {
+     system_ext_specific: true,
+ }
+ 
++cc_binary {
++    name: "hwservicemanager.recovery",
++    stem: "hwservicemanager",
++    recovery: true,
++    defaults: [
++        "hwservicemanager_defaults",
++        "libhwservicemanager_shared_libs",
++        "libtokenmanager_shared_libs",
++    ],
++    srcs: ["service.cpp"],
++    shared_libs: ["libcutils"],
++    static_libs: [
++        "libhwservicemanager",
++        "libtokenmanager",
++    ],
++}
++
+ // Create symlink /system/bin/hwservicemanager -> /system/system_ext/bin/hwservicemanager
+ // Old vendor libraries (like libhidlbase) may require /system/bin/hwservicemanager to be present
+ install_symlink {

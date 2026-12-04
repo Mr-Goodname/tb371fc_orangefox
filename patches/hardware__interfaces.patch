@@ -1,0 +1,294 @@
+diff --git a/automotive/vehicle/2.0/default/Android.bp b/automotive/vehicle/2.0/default/Android.bp
+index 862ffe5b09a36b246ba67501eff9fd8f4bdbb114..ea76b7038846ccf3d89132a1827b5db3d0cbd787 100644
+--- a/automotive/vehicle/2.0/default/Android.bp
++++ b/automotive/vehicle/2.0/default/Android.bp
+@@ -13,7 +13,6 @@
+ // limitations under the License.
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     // See: http://go/android-license-faq
+     // A large-scale-change added 'default_applicable_licenses' to import
+     // all of the 'license_kinds' from "hardware_interfaces_license"
+diff --git a/automotive/vehicle/aidl/aidl_test/Android.bp b/automotive/vehicle/aidl/aidl_test/Android.bp
+index 2525d14f40ef9aaf7f45e862642e9d8a7d482640..0944303a48fc6d2f30b70c506e561f1dc13d7fc7 100644
+--- a/automotive/vehicle/aidl/aidl_test/Android.bp
++++ b/automotive/vehicle/aidl/aidl_test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/default_config/JsonConfigLoader/test/Android.bp b/automotive/vehicle/aidl/impl/3/default_config/JsonConfigLoader/test/Android.bp
+index d34d2724fd708c769a3d4665d00755f440107913..e5f86758e32b0528f15569d73b6e90bd3004fd9c 100644
+--- a/automotive/vehicle/aidl/impl/3/default_config/JsonConfigLoader/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/default_config/JsonConfigLoader/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/default_config/test/Android.bp b/automotive/vehicle/aidl/impl/3/default_config/test/Android.bp
+index e83498539dedb9bbdd98cb1fdc1466e6923d9c3f..c907cdb76019a8631483e75cb9cc1e1ce3a5bfd7 100644
+--- a/automotive/vehicle/aidl/impl/3/default_config/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/default_config/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/fake_impl/GeneratorHub/test/Android.bp b/automotive/vehicle/aidl/impl/3/fake_impl/GeneratorHub/test/Android.bp
+index d7738b72fda0e63575cc3176f2487c3592d82364..3562b3fcebbbf734554f00a949255869aeb4fd9f 100644
+--- a/automotive/vehicle/aidl/impl/3/fake_impl/GeneratorHub/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/fake_impl/GeneratorHub/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/fake_impl/hardware/test/Android.bp b/automotive/vehicle/aidl/impl/3/fake_impl/hardware/test/Android.bp
+index f690074cba537ddbfcda028fef500ef375d35d25..dd03284fa082564a9acf8286dea495cf7462d9f6 100644
+--- a/automotive/vehicle/aidl/impl/3/fake_impl/hardware/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/fake_impl/hardware/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/grpc/test/Android.bp b/automotive/vehicle/aidl/impl/3/grpc/test/Android.bp
+index 6f466e0b2814abff9e24151f866c9daf930425ee..6ae98e484701d0f31edf9d44782a94a083762ac5 100644
+--- a/automotive/vehicle/aidl/impl/3/grpc/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/grpc/test/Android.bp
+@@ -13,7 +13,6 @@
+ // limitations under the License.
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/grpc/utils/proto_message_converter/Android.bp b/automotive/vehicle/aidl/impl/3/grpc/utils/proto_message_converter/Android.bp
+index cd99aa6f27434fb4fed669f7ba9e2ebe3b1c11e4..341bb66f32dc81d45d1449992f99334e29da15cf 100644
+--- a/automotive/vehicle/aidl/impl/3/grpc/utils/proto_message_converter/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/grpc/utils/proto_message_converter/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     // See: http://go/android-license-faq
+     // A large-scale-change added 'default_applicable_licenses' to import
+     // all of the 'license_kinds' from "hardware_interfaces_license"
+diff --git a/automotive/vehicle/aidl/impl/3/utils/common/test/Android.bp b/automotive/vehicle/aidl/impl/3/utils/common/test/Android.bp
+index a45664bb254bd5958835232a6e794d05579895ab..71a35bf98d600a2002d62a909e4acbdd586e207f 100644
+--- a/automotive/vehicle/aidl/impl/3/utils/common/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/utils/common/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/vhal/Android.bp b/automotive/vehicle/aidl/impl/3/vhal/Android.bp
+index 3adf3c63975af7f2cda863619cb75b4cfefe2709..a8a61c56b44163c06f326f59be3fe71f6947c06f 100644
+--- a/automotive/vehicle/aidl/impl/3/vhal/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/vhal/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/3/vhal/test/Android.bp b/automotive/vehicle/aidl/impl/3/vhal/test/Android.bp
+index c1e5d54d39dc2f7105a99ebf065af5d0292f08b4..1e4d5a4612b0ec498493e5eeba67d0586666be85 100644
+--- a/automotive/vehicle/aidl/impl/3/vhal/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/3/vhal/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/default_config/JsonConfigLoader/test/Android.bp b/automotive/vehicle/aidl/impl/current/default_config/JsonConfigLoader/test/Android.bp
+index 5e99191002c8e1aa52932927a09e65e523091a0a..6fc8487f7360a4ba1873dd3807710974e8ab16cc 100644
+--- a/automotive/vehicle/aidl/impl/current/default_config/JsonConfigLoader/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/default_config/JsonConfigLoader/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/default_config/test/Android.bp b/automotive/vehicle/aidl/impl/current/default_config/test/Android.bp
+index 49d31694454abf492c5c734ea8e5bd0e3aaf5c24..6841784e606dc779bf6ddc79a3936d4a2e29e101 100644
+--- a/automotive/vehicle/aidl/impl/current/default_config/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/default_config/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/fake_impl/GeneratorHub/test/Android.bp b/automotive/vehicle/aidl/impl/current/fake_impl/GeneratorHub/test/Android.bp
+index c8e13302e0c4f8ad20c66dc601b3b6cba3f7d5df..04c82e2b3de5923cb024644aca6f83fc39d31f19 100644
+--- a/automotive/vehicle/aidl/impl/current/fake_impl/GeneratorHub/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/fake_impl/GeneratorHub/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/fake_impl/hardware/test/Android.bp b/automotive/vehicle/aidl/impl/current/fake_impl/hardware/test/Android.bp
+index 8417f74913986ed4ee83def6bf91e9a4225f3504..22a4b9a0521c89963cf31c7e217a2f30abe73165 100644
+--- a/automotive/vehicle/aidl/impl/current/fake_impl/hardware/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/fake_impl/hardware/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/grpc/test/Android.bp b/automotive/vehicle/aidl/impl/current/grpc/test/Android.bp
+index 22b10447c4a765c84fec082e1919fad76b02ce8e..f490ab39d75d84b7c8795d39f793585f193d0f47 100644
+--- a/automotive/vehicle/aidl/impl/current/grpc/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/grpc/test/Android.bp
+@@ -13,7 +13,6 @@
+ // limitations under the License.
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/grpc/utils/proto_message_converter/Android.bp b/automotive/vehicle/aidl/impl/current/grpc/utils/proto_message_converter/Android.bp
+index 094f23cc89d8fad696b0ba7c8d20a753a4999852..d8e0aac966f245313bba865bef8aaf5e0a55009c 100644
+--- a/automotive/vehicle/aidl/impl/current/grpc/utils/proto_message_converter/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/grpc/utils/proto_message_converter/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     // See: http://go/android-license-faq
+     // A large-scale-change added 'default_applicable_licenses' to import
+     // all of the 'license_kinds' from "hardware_interfaces_license"
+diff --git a/automotive/vehicle/aidl/impl/current/utils/common/test/Android.bp b/automotive/vehicle/aidl/impl/current/utils/common/test/Android.bp
+index 7feff405f4905598b692bc10a612e4d95d0460b5..97769da4ff8492d973cfe8cebdbe673a33cc143f 100644
+--- a/automotive/vehicle/aidl/impl/current/utils/common/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/utils/common/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/vhal/Android.bp b/automotive/vehicle/aidl/impl/current/vhal/Android.bp
+index ae38d227be95a9333d947296cd8f310576ee550e..1f8c9ff3fca4d64a215c57e29e8ebecb63f75f20 100644
+--- a/automotive/vehicle/aidl/impl/current/vhal/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/vhal/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/aidl/impl/current/vhal/test/Android.bp b/automotive/vehicle/aidl/impl/current/vhal/test/Android.bp
+index 618bafb545012a59da8a5cb0babc8c6c5b1bad57..0f419e0e5f686516060fedc51e0d76e75d48ba46 100644
+--- a/automotive/vehicle/aidl/impl/current/vhal/test/Android.bp
++++ b/automotive/vehicle/aidl/impl/current/vhal/test/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
+diff --git a/automotive/vehicle/vts/Android.bp b/automotive/vehicle/vts/Android.bp
+index d459cb2f23ff6c634c304fed7cc5d98cc7e43ec3..3dc245a9848c30f58c5832c5673f3306fac10fb4 100644
+--- a/automotive/vehicle/vts/Android.bp
++++ b/automotive/vehicle/vts/Android.bp
+@@ -15,7 +15,6 @@
+  */
+ 
+ package {
+-    default_team: "trendy_team_aaos_vac_triage",
+     // See: http://go/android-license-faq
+     // A large-scale-change added 'default_applicable_licenses' to import
+     // all of the 'license_kinds' from "hardware_interfaces_license"
+diff --git a/health/2.1/default/Android.bp b/health/2.1/default/Android.bp
+index 00d89e274c6aedb4a0841cd05f06ea723ebc7832..7dab14fbff7654e60a24a6336fe06760cf0442cb 100644
+--- a/health/2.1/default/Android.bp
++++ b/health/2.1/default/Android.bp
+@@ -23,7 +23,6 @@ package {
+ 
+ cc_defaults {
+     name: "android.hardware.health@2.1-impl-defaults",
+-    relative_install_path: "hw",
+ 
+     shared_libs: [
+         "libbase",
+@@ -52,6 +51,7 @@ cc_defaults {
+ cc_library_shared {
+     name: "android.hardware.health@2.1-impl",
+     stem: "android.hardware.health@2.0-impl-2.1",
++    relative_install_path: "hw",
+ 
+     // Only vendor and recovery variants are allowed, not core.
+     vendor: true,
+@@ -72,6 +72,7 @@ cc_library_shared {
+ // so there is no need to implement your own.
+ cc_binary {
+     name: "android.hardware.health@2.1-service",
++    relative_install_path: "hw",
+     vendor: true,
+     defaults: ["android.hardware.health@2.1-impl-defaults"],
+     init_rc: ["android.hardware.health@2.1-service.rc"],
+@@ -88,3 +89,13 @@ cc_binary {
+         "healthd",
+     ],
+ }
++
++// Recovery must link the recovery variants of the Health libraries so the
++// event loop does not wait for the Android BPF loader.
++cc_binary {
++    name: "android.hardware.health@2.1-service-recovery",
++    stem: "android.hardware.health@2.1-service",
++    recovery: true,
++    defaults: ["android.hardware.health@2.1-impl-defaults"],
++    srcs: ["service.cpp"],
++}

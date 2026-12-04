@@ -1,0 +1,26 @@
+diff --git a/ui/build/soong.go b/ui/build/soong.go
+index 4521b4abef559c568e568dc6c113d385339d14fd..3b5933f6a7dc8cd3bff2facc691e7042476f013c 100644
+--- a/ui/build/soong.go
++++ b/ui/build/soong.go
+@@ -38,6 +38,7 @@ import (
+ 	"github.com/google/blueprint"
+ 	"github.com/google/blueprint/bootstrap"
+ 	"github.com/google/blueprint/pathtools"
++	"github.com/google/blueprint/proptools"
+ 
+ 	"google.golang.org/protobuf/proto"
+ )
+@@ -215,6 +216,13 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
+ 
+ 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
+ 	invocationEnv := make(map[string]string)
++	// soong_build starts with env -i. Forward only optional Go runtime
++	// controls for host resource use; leave the target environment isolated.
++	for _, key := range []string{"GOMEMLIMIT", "GOGC", "GODEBUG"} {
++		if value, ok := config.Environment().Get(key); ok && value != "" {
++			invocationEnv[key] = proptools.NinjaAndShellEscapeIncludingSpaces(value)
++		}
++	}
+ 	if pb.debugPort != "" {
+ 		//debug mode
+ 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,

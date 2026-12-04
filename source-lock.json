@@ -1,0 +1,336 @@
+{
+  "manifest_projects": 419,
+  "modified_projects": [
+    {
+      "project": "bootable/recovery",
+      "upstream_revision": "d141be35849dff2d25f1281f351accc8a2a56dd0",
+      "patch": "patches/bootable__recovery.patch",
+      "sha256": "b8e2c2ab9a46202c982fbab67e0f63df714975762311fc41c140edde408ae2e0",
+      "files": [
+        "Android.mk",
+        "adbbu/libtwadbbu.cpp",
+        "adbbu/twrpback.cpp",
+        "bmlutils/bmlutils.c",
+        "etc/Android.mk",
+        "etc/init.rc",
+        "etc/init.recovery.logd.rc",
+        "etc/init/tb371fc-a17-data-ro-keystore2.rc",
+        "etc/init/tb371fc-a17-fox-storage-keystore2.rc",
+        "etc/init/tb371fc-a17-key-begin-keystore2.rc",
+        "etc/init/tb371fc-a17-key-verify-keystore2.rc",
+        "etc/init/tb371fc-a17-rom-probe-no-crypto.rc",
+        "etc/init/tb371fc-a17-servicemanager-start.rc",
+        "etc/init/tb371fc-a17-startup-stderr.rc",
+        "gui/battery.cpp",
+        "gui/gesture.cpp",
+        "gui/slidervalue.cpp",
+        "libpixelflinger/clear.cpp",
+        "libpixelflinger/scanline.cpp",
+        "libpixelflinger/trap.cpp",
+        "libtar/Android.mk",
+        "minadbd/Android.bp",
+        "minuitwrp/libminuitwrp_defaults.go",
+        "mmcutils/mmcutils.c",
+        "mtdutils/mtdutils.c",
+        "mtp/ffs/MtpDevice.cpp",
+        "mtp/ffs/MtpFfsHandle.cpp",
+        "orangefox.mk",
+        "partitionmanager.cpp",
+        "partitions.hpp",
+        "pigz/pigz.c",
+        "prebuilt/Android.bp",
+        "prebuilt/Android.mk",
+        "recovery_main.cpp",
+        "recovery_utils/Android.bp",
+        "tb371fc17/boot_phase.h",
+        "tb371fc17/crypto.mk",
+        "tb371fc17/keystore_boot_probe.cpp",
+        "tb371fc17/keystore_boot_probe.h",
+        "tb371fc17/metadata_mount.cpp",
+        "tb371fc17/metadata_mount.h",
+        "tb371fc17/mount_contract.h",
+        "tb371fc17/mount_transaction.h",
+        "tb371fc17/rom_profile_probe.cpp",
+        "tb371fc17/rom_profile_probe.h",
+        "tests/Android.bp",
+        "twrp-functions.cpp",
+        "twrp.cpp",
+        "twrpTarMain/Android.mk"
+      ]
+    },
+    {
+      "project": "build/blueprint",
+      "upstream_revision": "7f2058de8155b05ea3c3f8317d33bfe732cacf8b",
+      "patch": "patches/build__blueprint.patch",
+      "sha256": "e8cb3b58d5bee461a4c44648cd07cb82004a1c103a0814350dca6fc470a67cd4",
+      "files": [
+        "bootstrap/bootstrap.go",
+        "bootstrap/bootstrap_test.go"
+      ]
+    },
+    {
+      "project": "build/make",
+      "upstream_revision": "de3782842990ad1e98124496e0aa53348afaf031",
+      "patch": "patches/build__make.patch",
+      "sha256": "82817ad6a520c4e7d68f70c8edc5192ff165fd348750763b09ac78d28efe3507",
+      "files": [
+        "core/Makefile",
+        "core/config.mk"
+      ]
+    },
+    {
+      "project": "build/soong",
+      "upstream_revision": "91abee29a72f8343802fddb7ee07c1e21016aeb9",
+      "patch": "patches/build__soong.patch",
+      "sha256": "74bc5bffcdb33d8a102a337656c26dee3144aacffb419011e4db8284b0f7be25",
+      "files": [
+        "ui/build/soong.go"
+      ]
+    },
+    {
+      "project": "device/lenovo/TB371FC",
+      "upstream_revision": "95509ad62b84f1ad0336e904cbce9378fd00c017",
+      "patch": "patches/device__lenovo__TB371FC.patch",
+      "sha256": "31381f26a407320b9572bcffca41d8e336efae52c72e7b5d7bcdbf4d129037de",
+      "files": [
+        "Android.mk",
+        "BoardConfig.mk",
+        "device.mk",
+        "recovery.fstab",
+        "recovery/qti-a17/Android.mk",
+        "recovery/qti-a17/vendor-manifest.xml",
+        "recovery/root/init.recovery.qcom.rc",
+        "recovery/root/init.recovery.usb.rc",
+        "recovery/sepolicy/file_contexts",
+        "recovery/sepolicy/genfs_contexts",
+        "recovery/sepolicy/tb371fc_touch_wake.te",
+        "twrp_TB371FC.mk"
+      ]
+    },
+    {
+      "project": "device/qcom/twrp-common",
+      "upstream_revision": "98506f7919102378c8d52ee7d6a94a867f1b4c55",
+      "patch": "patches/device__qcom__twrp-common.patch",
+      "sha256": "2e8bfaaeb0b1d261790f02af805a66797443690e2492c3c84f17bf62dcd03d44",
+      "files": [
+        "Android.mk",
+        "crypto/system/bin/prepdecrypt.sh"
+      ]
+    },
+    {
+      "project": "external/freetype",
+      "upstream_revision": "e954bbca236d4a0e08fc7a642f77ded5f335af6a",
+      "patch": "patches/external__freetype.patch",
+      "sha256": "ae3ce8121c4b0b0169f9e506ad7813271d5db183866b7d07a434cdd6dddee6f4",
+      "files": [
+        "Android.bp"
+      ]
+    },
+    {
+      "project": "external/icu",
+      "upstream_revision": "00c713278f65a4db343c388f0c4f8501f70387b9",
+      "patch": "patches/external__icu.patch",
+      "sha256": "26cb1a48df2f2866608a0070aba2c34fe9881e8628b0a9c47425978847aa6501",
+      "files": [
+        "android_icu4c/Android.bp",
+        "icu4c/source/Android.bp",
+        "icu4c/source/common/Android.bp",
+        "icu4c/source/i18n/Android.bp",
+        "icu4c/source/stubdata/Android.bp",
+        "libandroidicu/Android.bp",
+        "libandroidicu/static_shim/Android.bp",
+        "libandroidicuinit/Android.bp"
+      ]
+    },
+    {
+      "project": "external/lptools",
+      "upstream_revision": "c8be7de57b80eab61a6f94ec86464a01fb9056f2",
+      "patch": "patches/external__lptools.patch",
+      "sha256": "e88c6243cb0337c3f2727022ec13af887a0aa8a0daeccb8aef0a8a6b86ce83dc",
+      "files": [
+        "lptools.cc"
+      ]
+    },
+    {
+      "project": "external/protobuf",
+      "upstream_revision": "db06feae31e2a10ffc7ddaccd9e285ff7c13c0ab",
+      "patch": "patches/external__protobuf.patch",
+      "sha256": "91bbc345854a4570e50a1a1dbac275a50b6ba399e71594fbadc2fa57235d10e8",
+      "files": [
+        "Android.bp"
+      ]
+    },
+    {
+      "project": "external/rust/cros-libva",
+      "upstream_revision": "676b648e6a53e23bf1cb0ac99aec276bc1ecf515",
+      "patch": "patches/external__rust__cros-libva.patch",
+      "sha256": "5ffeacbb96c1623e05c65edf9acf607a4fa53c159eb8356f0f17b4144f53ae37",
+      "files": [
+        "Android.bp",
+        "android/Android.bp",
+        "lib/Android.bp"
+      ]
+    },
+    {
+      "project": "external/sqlite",
+      "upstream_revision": "7961228217942c86f2b0bd2ae4115d00e157fc0b",
+      "patch": "patches/external__sqlite.patch",
+      "sha256": "a7fef3d3d16bc6a6dd6f16258505c50b5890f04da469eb571739c9f59a7a420f",
+      "files": [
+        "android/Android.bp",
+        "dist/Android.bp"
+      ]
+    },
+    {
+      "project": "frameworks/hardware/interfaces",
+      "upstream_revision": "9de6d032a248523c22d0bd86e224d1762355c41e",
+      "patch": "patches/frameworks__hardware__interfaces.patch",
+      "sha256": "4dbc30715d61afc20c73c0c3d73fb1532dd8ec1e17911d557d8d2ac56e5652bc",
+      "files": [
+        "automotive/power/aidl/vts/Android.bp"
+      ]
+    },
+    {
+      "project": "hardware/interfaces",
+      "upstream_revision": "90199dea6abb112c1202cea61fe70ef75e72f726",
+      "patch": "patches/hardware__interfaces.patch",
+      "sha256": "7ceebfddfb00321815bdc2a95b9212284761e7da3ff7de199f8c3ebd54abeef6",
+      "files": [
+        "automotive/vehicle/2.0/default/Android.bp",
+        "automotive/vehicle/aidl/aidl_test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/default_config/JsonConfigLoader/test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/default_config/test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/fake_impl/GeneratorHub/test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/fake_impl/hardware/test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/grpc/test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/grpc/utils/proto_message_converter/Android.bp",
+        "automotive/vehicle/aidl/impl/3/utils/common/test/Android.bp",
+        "automotive/vehicle/aidl/impl/3/vhal/Android.bp",
+        "automotive/vehicle/aidl/impl/3/vhal/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/default_config/JsonConfigLoader/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/default_config/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/fake_impl/GeneratorHub/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/fake_impl/hardware/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/grpc/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/grpc/utils/proto_message_converter/Android.bp",
+        "automotive/vehicle/aidl/impl/current/utils/common/test/Android.bp",
+        "automotive/vehicle/aidl/impl/current/vhal/Android.bp",
+        "automotive/vehicle/aidl/impl/current/vhal/test/Android.bp",
+        "automotive/vehicle/vts/Android.bp",
+        "health/2.1/default/Android.bp"
+      ]
+    },
+    {
+      "project": "system/core",
+      "upstream_revision": "2de25eeaec5500f0bfbc5d1ae320ca8c702e39f6",
+      "patch": "patches/system__core.patch",
+      "sha256": "76ed3c2a6d04b8a84d5985f95e105c0fe7272f8743ed175f38050cd1ce85a18d",
+      "files": [
+        "libprocessgroup/profiles/Android.bp"
+      ]
+    },
+    {
+      "project": "system/fs/fs_mgr",
+      "upstream_revision": "5e017bb6fe6e65f58c73d1994bdf78b6a13b511e",
+      "patch": "patches/system__fs__fs_mgr.patch",
+      "sha256": "d666da7e98fd8f0ca5216624675c633f97642f60c1387b583eb27b3685474219",
+      "files": [
+        "libdm/dm.cpp",
+        "libsnapshot/Android.bp"
+      ]
+    },
+    {
+      "project": "system/hwservicemanager",
+      "upstream_revision": "60271965cf6b055ed82b2e1ae0bf74b2c34a6af2",
+      "patch": "patches/system__hwservicemanager.patch",
+      "sha256": "fce95ee0091944f3d0534e7d882342efd3790bdebe661932b18b666a98531387",
+      "files": [
+        "Android.bp"
+      ]
+    },
+    {
+      "project": "system/memory/libion",
+      "upstream_revision": "2f9196be89b3851049b565b6c338f707e50440ba",
+      "patch": "patches/system__memory__libion.patch",
+      "sha256": "d5474b5ea2cbdf21136de3ee8dfb9a79b346189af1de05d6acaf5fd663bafea8",
+      "files": [
+        "Android.bp",
+        "ion.c",
+        "tb371fc_recovery_ion.c",
+        "tb371fc_recovery_ion.h"
+      ]
+    },
+    {
+      "project": "system/security",
+      "upstream_revision": "c4b637b604136dccd71169ef485846bfe76d5534",
+      "patch": "patches/system__security.patch",
+      "sha256": "1e55c6d000a63d243e6c2f8b10302aea4cee4c643f8541c4df803cdb1cbb3b1c",
+      "files": [
+        "keystore2/src/globals.rs",
+        "keystore2/src/keystore2_main.rs",
+        "keystore2/src/maintenance.rs",
+        "keystore2/src/operation.rs",
+        "keystore2/src/security_level.rs",
+        "keystore2/src/utils.rs"
+      ]
+    },
+    {
+      "project": "system/sepolicy",
+      "upstream_revision": "895c7f4dcaa61fbe3155c0c273db63cbda9cd1ac",
+      "patch": "patches/system__sepolicy.patch",
+      "sha256": "08b21812602d84f6bdbe246173c5fc00ea418ba0b0e9bd21ec03f973031054f4",
+      "files": [
+        "Android.bp",
+        "tb371fc_a16_permissive_diagnostic.cil"
+      ]
+    },
+    {
+      "project": "system/vold",
+      "upstream_revision": "6d20a0078c2bcaa2499dc5d032f337bfe1182d9e",
+      "patch": "patches/system__vold.patch",
+      "sha256": "ee0c7129af7e9f0d8db0d3efa5382817dbc7dacf99f8dff6c6296f4d2ebd4b68",
+      "files": [
+        "Android.bp",
+        "FsCrypt.cpp",
+        "KeyStorage.cpp",
+        "KeyStorage.h",
+        "Keystore.cpp",
+        "Keystore.h",
+        "MetadataCrypt.cpp",
+        "recovery/Decrypt.cpp",
+        "recovery/Decrypt.h",
+        "recovery/FsCryptRecovery.h",
+        "recovery/HashPassword.cpp",
+        "recovery/HashPassword.h",
+        "recovery/KeystoreInfo.cpp",
+        "recovery/KeystoreInfo.hpp",
+        "recovery/MetadataKeyBeginProbe.h",
+        "recovery/MetadataMountTrace.h",
+        "recovery/Weaver1.cpp",
+        "recovery/Weaver1.h",
+        "recovery/fscrypt_policy.cpp",
+        "recovery/fscrypt_policy.h"
+      ]
+    },
+    {
+      "project": "vendor/recovery",
+      "upstream_revision": "1998cfcaca9bb247ea20d587e565676faa281de9",
+      "patch": "patches/vendor__recovery.patch",
+      "sha256": "a03f67f7d57aaac30bc52d8c6e94b925a21ead01a3f12b1fbadce96d0e4ae4a3",
+      "files": [
+        "FoxExtras/sbin/foxstart.sh",
+        "tb371fc_a17_build.mk",
+        "tb371fc_a17_prepare.py"
+      ]
+    },
+    {
+      "project": "vendor/twrp",
+      "upstream_revision": "3e0b71f4d1f624f7ea462507a1b974d80cc65627",
+      "patch": "patches/vendor__twrp.patch",
+      "sha256": "edf0323b78d0ff2372953256941998f5f367b7845e776a55103f5c65f5aad9cb",
+      "files": [
+        "build/soong/Android.bp"
+      ]
+    }
+  ]
+}

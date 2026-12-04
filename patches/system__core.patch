@@ -1,0 +1,19 @@
+diff --git a/libprocessgroup/profiles/Android.bp b/libprocessgroup/profiles/Android.bp
+index be91c5f094e9b9b73ceade68b30aa094019b1e82..f239648148c34aafcc15500accf0e0a0e145cc99 100644
+--- a/libprocessgroup/profiles/Android.bp
++++ b/libprocessgroup/profiles/Android.bp
+@@ -34,6 +34,14 @@ prebuilt_etc {
+     src: "task_profiles.json",
+ }
+ 
++// Recovery libprocessgroup uses the same /etc/task_profiles.json database.
++prebuilt_etc {
++    name: "task_profiles.recovery.json",
++    filename: "task_profiles.json",
++    recovery: true,
++    src: "task_profiles.json",
++}
++
+ cc_defaults {
+     name: "libprocessgroup_test_defaults",
+     cflags: [
