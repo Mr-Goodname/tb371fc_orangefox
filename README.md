@@ -28,6 +28,6 @@ bash .repo/manifests/build-recovery.sh "$PWD"
 - 大小 88,641,536 字节
 - SHA‑256 `c094d92ffe41b9376ab434563501a393f98de10f01d2db260f4e95b8d75118ab`
 
-0073 使用设备树附带的 `4.19.157-perf+` 内核。现有公开的 `4.19.325` 树用于其他内核项目。0073 镜像的公开二进制下载待核对 `4.19.157-perf+` 的对应源码及所含专有组件的再分发条款。
+0073 使用固定设备树提交中附带的联想 `4.19.157-perf+` 预编译内核、DTB、DTBO 和高通专有组件。`build-inputs.json` 记录这些二进制输入的来源路径和 SHA‑256。可从 [0073 Release](https://github.com/Mr-Goodname/tb371fc_orangefox/releases/tag/v0073) 下载实机验证过的镜像和校验文件。
 
 刷写目标为已解锁 TB371FC 当前 A 槽的 `recovery_a`。确认设备型号、槽位和镜像摘要后再执行。保留原 Recovery 的恢复路径。跨 ROM 或 OTA 的解密兼容性未经过普遍验证。
