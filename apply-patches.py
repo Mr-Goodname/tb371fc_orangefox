@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check pinned bases and replay the TB371FC 0073 patch set."""
+"""Check pinned bases and replay the TB371FC 0075 patch set."""
 import argparse
 import hashlib
 import json

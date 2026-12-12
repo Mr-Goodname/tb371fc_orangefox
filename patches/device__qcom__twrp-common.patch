@@ -1,8 +1,32 @@
 diff --git a/Android.mk b/Android.mk
-index 2e7e9194009e253a117b6ff559456423921406c9..be20a6a8aaa1d243ef575ade614da42b270483ba 100644
+index 2e7e9194009e253a117b6ff559456423921406c9..470c3485661baea93640b4ab6c0e395bd0baad7f 100644
 --- a/Android.mk
 +++ b/Android.mk
-@@ -44,7 +44,12 @@ ifeq ($(BOARD_USES_QCOM_DECRYPTION),true)
+@@ -30,9 +30,20 @@ ifeq ($(BOARD_USES_QCOM_FBE_DECRYPTION),true)
+     # Cannot send to TARGET_RECOVERY_ROOT_OUT since build system wipes init*.rc
+     # during ramdisk creation and only allows init.recovery.*.rc files to be copied
+     # from TARGET_ROOT_OUT thereafter
+-    LOCAL_POST_INSTALL_CMD += \
+-        cp -f $(LOCAL_PATH)/crypto_fbe/init.recovery* $(TARGET_ROOT_OUT); \
+-        bash $(LOCAL_PATH)/scripts/service_cleanup.bash;
++    # Match the TB371FC 0073 clean-build service inventory. The FBE install
++    # may rerun on its own; give cleanup both pristine text inputs each time.
++    ifeq ($(TARGET_PRODUCT):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),twrp_TB371FC:37:user)
++        LOCAL_ADDITIONAL_DEPENDENCIES += $(LOCAL_PATH)/scripts/service_cleanup.bash \
++            $(LOCAL_PATH)/crypto/init.recovery.qcom_decrypt.rc \
++            $(LOCAL_PATH)/crypto_fbe/init.recovery.qcom_decrypt.fbe.rc
++        LOCAL_POST_INSTALL_CMD += \
++            cp -f $(LOCAL_PATH)/crypto/init.recovery.qcom_decrypt.rc $(LOCAL_PATH)/crypto_fbe/init.recovery* $(TARGET_ROOT_OUT) && \
++            bash $(LOCAL_PATH)/scripts/service_cleanup.bash --tb371fc-source-inventory;
++    else
++        LOCAL_POST_INSTALL_CMD += \
++            cp -f $(LOCAL_PATH)/crypto_fbe/init.recovery* $(TARGET_ROOT_OUT); \
++            bash $(LOCAL_PATH)/scripts/service_cleanup.bash;
++    endif
+     include $(BUILD_PHONY_PACKAGE)
+ endif
+ 
+@@ -44,7 +55,12 @@ ifeq ($(BOARD_USES_QCOM_DECRYPTION),true)
      LOCAL_MODULE_TAGS := optional
      LOCAL_MODULE_CLASS := ETC
      LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)/system/bin
@@ -39,3 +63,33 @@ index 93bfa57cfb0dacbe214e44bb6e6199551e2d031f..81350375226c3ce6f37c942f6580924f
  log_print 2 "SDK version: $sdkver"
  if [ "$sdkver" -lt 26 ]; then
  	DEFAULTPROP=default.prop
+diff --git a/scripts/service_cleanup.bash b/scripts/service_cleanup.bash
+index aee7772b4e048ae0e3c094b3485cc148fbdcc836..f32e4572314b0655301713be0bc93449556b04ca 100644
+--- a/scripts/service_cleanup.bash
++++ b/scripts/service_cleanup.bash
+@@ -4,7 +4,15 @@ SCRIPTNAME="Service_Cleanup"
+ 
+ find_dt_blobs()
+ {
+-	if [ -e "$recoveryout/$1/qseecomd" ]; then
++	if [ "$2" = "--tb371fc-source-inventory" ]; then
++		# The output tree may contain only a subset of the device inputs,
++		# depending on when the parallel install of vendor modules completes.
++		blob_path="$PWD/device/lenovo/TB371FC/recovery/root/$1"
++		if [ "$TARGET_PRODUCT" != twrp_TB371FC ] || [ ! -f "$blob_path/qseecomd" ]; then
++			echo "Invalid TB371FC service inventory" >&2
++			exit 1
++		fi
++	elif [ -e "$recoveryout/$1/qseecomd" ]; then
+ 		blob_path="$recoveryout/$1"
+ 	elif [ -e "$dt_ramdisk/$1/qseecomd" ]; then
+ 		blob_path="$dt_ramdisk/$1"
+@@ -89,7 +97,7 @@ fi
+ 
+ # pull filenames for included services
+ # android 10.0/11 branches
+-find_dt_blobs "$sysbin"
++find_dt_blobs "$sysbin" "$1"
+ if [ -n "$included_blobs" ]; then
+ 	echo "Blobs parsed:"
+ 	printf '%s\n' "${included_blobs[@]}"

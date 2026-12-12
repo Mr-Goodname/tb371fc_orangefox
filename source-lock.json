@@ -5,7 +5,7 @@
       "project": "bootable/recovery",
       "upstream_revision": "d141be35849dff2d25f1281f351accc8a2a56dd0",
       "patch": "patches/bootable__recovery.patch",
-      "sha256": "b8e2c2ab9a46202c982fbab67e0f63df714975762311fc41c140edde408ae2e0",
+      "sha256": "8da18af64850e8f7e71001af60ec61401a8175eccb62a493d3395ab955844695",
       "files": [
         "Android.mk",
         "adbbu/libtwadbbu.cpp",
@@ -34,7 +34,9 @@
         "mtdutils/mtdutils.c",
         "mtp/ffs/MtpDevice.cpp",
         "mtp/ffs/MtpFfsHandle.cpp",
+        "openrecoveryscript.cpp",
         "orangefox.mk",
+        "partition.cpp",
         "partitionmanager.cpp",
         "partitions.hpp",
         "pigz/pigz.c",
@@ -44,6 +46,9 @@
         "recovery_utils/Android.bp",
         "tb371fc17/boot_phase.h",
         "tb371fc17/crypto.mk",
+        "tb371fc17/format_checks.h",
+        "tb371fc17/format_keydir.h",
+        "tb371fc17/format_transaction.h",
         "tb371fc17/keystore_boot_probe.cpp",
         "tb371fc17/keystore_boot_probe.h",
         "tb371fc17/metadata_mount.cpp",
@@ -72,10 +77,11 @@
       "project": "build/make",
       "upstream_revision": "de3782842990ad1e98124496e0aa53348afaf031",
       "patch": "patches/build__make.patch",
-      "sha256": "82817ad6a520c4e7d68f70c8edc5192ff165fd348750763b09ac78d28efe3507",
+      "sha256": "3fd6fc0cb15fc3bfc26b85b8238cc808443bec3cb972a924911ca0de9dd7ca08",
       "files": [
         "core/Makefile",
-        "core/config.mk"
+        "core/config.mk",
+        "core/sysprop.mk"
       ]
     },
     {
@@ -111,10 +117,11 @@
       "project": "device/qcom/twrp-common",
       "upstream_revision": "98506f7919102378c8d52ee7d6a94a867f1b4c55",
       "patch": "patches/device__qcom__twrp-common.patch",
-      "sha256": "2e8bfaaeb0b1d261790f02af805a66797443690e2492c3c84f17bf62dcd03d44",
+      "sha256": "1fbdd8e5f01410d59fb44f5a75432e5b955c29d8ec48e3e598e539d6f3606313",
       "files": [
         "Android.mk",
-        "crypto/system/bin/prepdecrypt.sh"
+        "crypto/system/bin/prepdecrypt.sh",
+        "scripts/service_cleanup.bash"
       ]
     },
     {

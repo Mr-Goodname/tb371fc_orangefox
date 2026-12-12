@@ -1,0 +1,30 @@
+{
+  "file": "OrangeFox-TB371FC-Android17-recovery-0075.img",
+  "bytes": 88645632,
+  "sha256": "74ffacdbf5621e998ba2fd9bcde3eb2da643b471a080e6421d0ffd3466f4c02e",
+  "cpio_entries": 4127,
+  "inputs": {
+    "kernel": "ef9e7b5cdb9ef3c66977a04d6b6e21cf83e83f2f45476390c861827d1bb1cf0f",
+    "dtbo.img": "279910628e61cad149ccdb16ae0aa0a3a2f46441e21132ac3a1323e565219679",
+    "dtb.img": "cb0f50f13fd70b5dcd0b12d330ae09d070ae4d6f20f4873b1a9815883726ee0e"
+  },
+  "policy_sha256": "8215a81d1ca1ce1a33ca647819bc7dced591fe8ded270d99dcc1ba074bd35222",
+  "recovery_sha256": "71147cc09337b189136574317a3f37f83151734019be228dbc13b5273110f026",
+  "changed_vs_0073": [
+    "prop.default",
+    "system/bin/recovery",
+    "system/etc/fox.cfg"
+  ],
+  "permissive_domains": [
+    "adbd",
+    "fastbootd",
+    "init",
+    "logd",
+    "postinstall",
+    "recovery",
+    "su",
+    "ueventd"
+  ],
+  "control_sha256": "c094d92ffe41b9376ab434563501a393f98de10f01d2db260f4e95b8d75118ab",
+  "status": "PASS_OFFLINE_ONLY"
+}

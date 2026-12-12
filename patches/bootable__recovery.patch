@@ -1143,6 +1143,19 @@ index a46cf1f2d77cf1ec00de1e05ba7929008f3502ad..e1fdba71270935f7336560b1e6924b05
  		case MTP_REQ_GET_DEVICE_STATUS:
  		{
  			if (length < sizeof(struct mtp_device_status) + 4) {
+diff --git a/openrecoveryscript.cpp b/openrecoveryscript.cpp
+index 3b8d3e4930dd48a78e7244962aeb8dfef1f27eaf..45813ba63048fdf30fc418aa21d8c38142f0c43c 100755
+--- a/openrecoveryscript.cpp
++++ b/openrecoveryscript.cpp
+@@ -175,7 +175,7 @@ int OpenRecoveryScript::run_script_file(void) {
+ 			} else if (strcmp(command, "format") == 0) {
+ 				// Format
+ 				if (strcmp(value, "data") == 0 || strcmp(value, "/data") == 0 || strcmp(value, "factory") == 0 || strcmp(value, "factoryreset") == 0) {
+-					PartitionManager.Format_Data();
++					if (!PartitionManager.Format_Data()) ret_val = 1;
+ 				} else {
+ 					LOGERR("Error with format command value: '%s'\n", value);
+ 					ret_val = 1;
 diff --git a/orangefox.mk b/orangefox.mk
 index af2cb2855fd9994173595be68e78d741a4fb0919..684747d7186872aa734a4e5ce40c577d7bb27083 100644
 --- a/orangefox.mk
@@ -1173,8 +1186,72 @@ index af2cb2855fd9994173595be68e78d741a4fb0919..684747d7186872aa734a4e5ce40c577d
  endif
  
  # turn on magiskboot automatically
+diff --git a/partition.cpp b/partition.cpp
+index 1914cf41c2829872a1787c716493d9ed5ee493aa..50c277ae15f7febb9dfbc481203cf428db2d1ae8 100644
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -23,6 +23,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/mount.h>
++#include <sys/wait.h>
+ #include <sys/param.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+@@ -2244,7 +2245,51 @@ bool TWPartition::Decrypt(string Password) {
+ 	return 1;
+ }
+ 
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++// Direct argv, not a shell command. This format cannot silently fall back to
++// deleting files, a forced DM removal or the generic legacy footer treatment.
++static bool RunF2fsTool(std::vector<const char*> argv) {
++	argv.push_back(nullptr);
++	const pid_t child = fork();
++	if (child < 0) return false;
++	if (child == 0) {
++		execv(argv[0], const_cast<char* const*>(argv.data()));
++		_exit(127);
++	}
++	int status = 0;
++	pid_t waited;
++	do { waited = waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
++	if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
++		LOGERR("TB371FC: %s failed, wait status=%d\n", argv.front(), status);
++		return false;
++	}
++	return true;
++}
++
++bool TWPartition::FormatRawUserdata() {
++	if (Mount_Point != "/data" || Is_Decrypted || !Decrypted_Block_Device.empty() ||
++	    Actual_Block_Device != Primary_Block_Device || Current_File_System != "f2fs" ||
++	    Is_Mounted() || Length != 0) return false;
++	const char* dev = Primary_Block_Device.c_str();
++	std::vector<const char*> args{"/system/bin/make_f2fs", "-g", "android", "-O",
++	                              "project_quota,extra_attr"};
++	if (android::base::GetBoolProperty("external_storage.casefold.enabled", false))
++		args.insert(args.end(), {"-O", "casefold", "-C", "utf8"});
++	if (Needs_Fs_Compress || android::base::GetBoolProperty("vold.has_compress", false))
++		args.insert(args.end(), {"-O", "compression,extra_attr"});
++	args.push_back(dev);
++	LOGINFO("TB371FC: verified userdata detached; starting F2FS format.\n");
++	return RunF2fsTool(args) && RunF2fsTool({"/system/bin/sload_f2fs", "-t", "/data", dev});
++}
++#endif
++
+ bool TWPartition::Wipe_Encryption() {
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	if (Mount_Point == "/data") {
++		LOGERR("TB371FC: encrypted userdata requires the dedicated Format Data action.\n");
++		return false;
++	}
++#endif
+ 	bool Save_Data_Media = Has_Data_Media;
+ 	bool ret = false;
+ 	std::string the_wipe_fs;
 diff --git a/partitionmanager.cpp b/partitionmanager.cpp
-index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1e67b4968 100755
+index b6d2a860bc48dae2576c94820a7c57e05c8da477..718cc29e8962fff98937a7a6dbe6f432be23036c 100755
 --- a/partitionmanager.cpp
 +++ b/partitionmanager.cpp
 @@ -25,6 +25,7 @@
@@ -1325,16 +1402,85 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  // check and update any necessary props before formatting /data
  static void Update_Encryption_Props_Before_Format() {
  	bool Display_Error = false;
-@@ -1962,6 +2013,8 @@ static void Update_Encryption_Props_Before_Format() {
+@@ -1962,17 +2013,85 @@ static void Update_Encryption_Props_Before_Format() {
  	}
  }
  
 +#endif  // !OF_TB371FC_A17_STANDARD_PROPERTIES
 +
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++// This entry is used only by Format Data. Factory reset and ordinary mounts do
++// not acquire a format capability. Keep /metadata mounted for the snapshot and
++// key-directory checks; never pass a subdirectory to Wipe_By_Path().
++static bool TbSnapshotIdle() {
++	using namespace android::snapshot;
++	// GetUpdateState() alone can report None on I/O, locking or parse errors.
++	// Refuse unrecognised/legacy states instead of interpreting them as idle.
++	struct stat st{};
++	if (lstat("/metadata/ota", &st) != 0) {
++		if (errno != ENOENT) return false;
++	} else {
++		if (!S_ISDIR(st.st_mode)) return false;
++		const char* path = "/metadata/ota/state";
++		if (lstat(path, &st) == 0) {
++			std::string content;
++			SnapshotUpdateStatus status;
++			if (!S_ISREG(st.st_mode) || st.st_size > 65536 ||
++			    !android::base::ReadFileToString(path, &content) ||
++			    !status.ParseFromString(content) || status.state() != UpdateState::None) return false;
++		} else if (errno != ENOENT) return false;
++	}
++	auto sm = SnapshotManager::NewForFirstStageMount();
++	return sm && sm->GetUpdateState() == UpdateState::None;
++}
++#endif
++
  int TWPartitionManager::Format_Data(void) {
  	if (TWFunc::Block_Operations_Until_Reboot())
  		return false;
-@@ -1972,7 +2025,7 @@ int TWPartitionManager::Format_Data(void) {
+ 	TWPartition* dat = Find_Partition_By_Path("/data");
+ 	TWPartition* metadata = Find_Partition_By_Path("/metadata");
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	if (!dat || !metadata || !metadata->Is_Mounted() || !dat->Is_Present ||
++	    !dat->Can_Be_Wiped || !dat->Is_FBE || !dat->Is_Decrypted || dat->Is_Super ||
++	    dat->Mount_Point != "/data" || dat->Fstab_File_System != "f2fs" ||
++	    dat->Current_File_System != "f2fs" || dat->Decrypted_Block_Device.empty() ||
++	    dat->Symlink_Mount_Point != "/sdcard" || dat->Symlink_Path != "/data/media/0" ||
++	    access("/system/bin/make_f2fs", X_OK) || access("/system/bin/sload_f2fs", X_OK)) {
++		LOGERR("TB371FC: Format Data requires verified, decrypted F2FS and native format tools.\n");
++		return false;
++	}
++	const tb371fc17::FormatActions actions{
++		TbSnapshotIdle,
++		[this, dat]() {
++#ifdef TW_HAS_MTP
++			if (is_MTP_Enabled()) return Remove_MTP_Storage(dat->MTP_Storage_ID);
++#endif
++			return true;
++		},
++		[dat]() {
++			// A confirmed removal, not an attempted unmount, invalidates this state.
++			dat->Decrypted_Block_Device.clear();
++			dat->Is_Decrypted = false;
++			dat->Can_Be_Mounted = false;
++			dat->Can_Be_Wiped = false;
++			dat->Actual_Block_Device = dat->Primary_Block_Device;
++			DataManager::SetValue(TW_IS_DECRYPTED, 0);
++		},
++		[dat]() { return dat->FormatRawUserdata(); }
++	};
++	if (!tb371fc17::FormatOwnedData(dat->Primary_Block_Device, dat->Decrypted_Block_Device,
++	                                dat->Key_Directory, actions)) {
++		LOGERR("TB371FC: Format Data did not complete. Check recovery.log before rebooting.\n");
++		return false;
++	}
++	dat->Is_Encrypted = false;
++	DataManager::SetValue(TW_IS_ENCRYPTED, 0);
++	gui_print("TB371FC: Format Data complete. Reboot to initialize encrypted storage.\n");
++	return true;
++#else
+ 	bool ret = false;
+ 	if (metadata != NULL)
  		metadata->UnMount(false);
  
  	if (dat != NULL) {
@@ -1343,7 +1489,15 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  		Update_Encryption_Props_Before_Format(); // call here, because it must run before Unmap_Super_Devices is executed
  		#endif
  		if (android::base::GetBoolProperty("ro.virtual_ab.enabled", false)) {
-@@ -2176,8 +2229,39 @@ void TWPartitionManager::Update_System_Details(void) {
+@@ -2000,6 +2119,7 @@ int TWPartitionManager::Format_Data(void) {
+ 		TWFunc::check_and_run_script(TW_FORMAT_DATA_SCRIPT, "Format Data Script");
+ 	}
+ 	return ret;
++#endif
+ }
+ 
+ int TWPartitionManager::Wipe_Media_From_Data(void) {
+@@ -2176,8 +2296,39 @@ void TWPartitionManager::Update_System_Details(void) {
  	return;
  }
  
@@ -1384,7 +1538,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  
  	if (dat != NULL) {
  		// reparse for /cache/recovery/command
-@@ -2236,12 +2320,24 @@ void TWPartitionManager::Post_Decrypt(const string& Block_Device) {
+@@ -2236,12 +2387,24 @@ void TWPartitionManager::Post_Decrypt(const string& Block_Device) {
  		if (!dat->Bind_Mount(false))
  			LOGERR("Unable to bind mount /sdcard to %s\n", dat->Storage_Path.c_str());
  		}
@@ -1411,7 +1565,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  	char user_check_result[PROPERTY_VALUE_MAX];
  	for (int userId = 0; userId <= 9999; userId++) {
  		string prop = "twrp.user." + to_string(userId) + ".decrypt";
-@@ -2302,6 +2398,7 @@ void TWPartitionManager::Parse_Users() {
+@@ -2302,6 +2465,7 @@ void TWPartitionManager::Parse_Users() {
  			Users_List.push_back(user);
  		}
  	}
@@ -1419,7 +1573,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  	Check_Users_Decryption_Status();
  #endif
  }
-@@ -2327,7 +2424,7 @@ void TWPartitionManager::Mark_User_Decrypted(int userID) {
+@@ -2327,7 +2491,7 @@ void TWPartitionManager::Mark_User_Decrypted(int userID) {
  
  void TWPartitionManager::Check_Users_Decryption_Status() {
  #ifdef TW_INCLUDE_FBE
@@ -1428,7 +1582,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  	std::vector<users_struct>::iterator iter;
  	for (iter = Users_List.begin(); iter != Users_List.end(); iter++) {
  		if (!(*iter).isDecrypted) {
-@@ -2340,8 +2437,10 @@ void TWPartitionManager::Check_Users_Decryption_Status() {
+@@ -2340,8 +2504,10 @@ void TWPartitionManager::Check_Users_Decryption_Status() {
  		LOGINFO("All found users are decrypted.\n");
  		DataManager::SetValue("tw_all_users_decrypted", "1");
  		property_set("twrp.all.users.decrypted", "true");
@@ -1440,7 +1594,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  #endif
  }
  
-@@ -2361,7 +2460,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+@@ -2361,7 +2527,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
  
    property_set("orangefox.mount_to_decrypt", "1");
    Set_Crypto_State();
@@ -1449,7 +1603,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  
    if (DataManager::GetIntValue(TW_IS_FBE))
      {
-@@ -2369,14 +2468,17 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+@@ -2369,14 +2535,17 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
  		if (!Mount_By_Path("/data", true)) // /data has to be mounted for FBE
  			return -1;
  
@@ -1474,7 +1628,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  			LOGINFO("User %d does not require decryption\n", user_id);
  			return 0;
  		}
-@@ -2386,6 +2488,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+@@ -2386,6 +2555,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
  			usleep(2000); // A small sleep is needed after mounting /data to ensure reliable decrypt...maybe because of DE?
  		gui_msg(Msg("decrypting_user_fbe=Attempting to decrypt FBE for user {1}...")(user_id));
  		if (android::keystore::Decrypt_User(user_id, Password)) {
@@ -1482,7 +1636,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  			gui_msg(Msg("decrypt_user_success_fbe=User {1} Decrypted Successfully")(user_id));
  			Mark_User_Decrypted(user_id);
  			if (user_id == 0) {
-@@ -2405,7 +2508,6 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+@@ -2405,7 +2575,6 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
  						gui_msg(Msg("decrypt_user_fail_fbe=Failed to decrypt user {1}")(tmp_user_id));
  					}
  				}
@@ -1490,7 +1644,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  			}
  
  			return 0;
-@@ -2469,7 +2571,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
+@@ -2469,7 +2638,7 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
      }
    else
      {
@@ -1499,7 +1653,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
      }
    return 0;
  #else
-@@ -3112,7 +3214,123 @@ TWPartition *TWPartitionManager::Get_Default_Storage_Partition()
+@@ -3112,7 +3281,123 @@ TWPartition *TWPartitionManager::Get_Default_Storage_Partition()
  	return res;
  }
  
@@ -1624,7 +1778,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  #ifdef TW_HAS_MTP
  	if (mtppid) {
  		LOGINFO("MTP already enabled\n");
-@@ -3126,6 +3344,17 @@ bool TWPartitionManager::Enable_MTP(void) {
+@@ -3126,6 +3411,17 @@ bool TWPartitionManager::Enable_MTP(void) {
  		return false;
  	}
  
@@ -1642,7 +1796,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  	char old_value[PROPERTY_VALUE_MAX];
  	property_get("sys.usb.config", old_value, "");
  	if (strcmp(old_value, "mtp,adb") != 0) {
-@@ -3140,6 +3369,7 @@ bool TWPartitionManager::Enable_MTP(void) {
+@@ -3140,6 +3436,7 @@ bool TWPartitionManager::Enable_MTP(void) {
  		TWFunc::write_to_file("/sys/class/android_usb/android0/idProduct", productstr);
  		property_set("sys.usb.config", "mtp,adb");
  	}
@@ -1650,7 +1804,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  	/* To enable MTP debug, use the twrp command line feature:
  	 * twrp set tw_mtp_debug 1
  	 */
-@@ -3148,13 +3378,31 @@ bool TWPartitionManager::Enable_MTP(void) {
+@@ -3148,13 +3445,31 @@ bool TWPartitionManager::Enable_MTP(void) {
  	if (mtppid) {
  		close(mtppipe[0]); // Host closes read side
  		mtp_write_fd = mtppipe[1];
@@ -1682,7 +1836,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  		return false;
  	}
  #else
-@@ -3181,6 +3429,13 @@ void TWPartitionManager::Add_All_MTP_Storage(void) {
+@@ -3181,6 +3496,13 @@ void TWPartitionManager::Add_All_MTP_Storage(void) {
  }
  
  bool TWPartitionManager::Disable_MTP(void) {
@@ -1696,7 +1850,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  	char old_value[PROPERTY_VALUE_MAX];
  	property_set("sys.usb.ffs.mtp.ready", "0");
  	property_get("sys.usb.config", old_value, "");
-@@ -3196,17 +3451,22 @@ bool TWPartitionManager::Disable_MTP(void) {
+@@ -3196,17 +3518,22 @@ bool TWPartitionManager::Disable_MTP(void) {
  		TWFunc::write_to_file("/sys/class/android_usb/android0/idProduct", productstr);
  		usleep(2000);
  	}
@@ -1721,7 +1875,7 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  #endif
  	property_set("sys.usb.config", "adb");
  #ifdef TW_HAS_MTP
-@@ -4713,8 +4973,13 @@ bool TWPartitionManager::Prepare_All_Super_Volumes() {
+@@ -4713,8 +5040,13 @@ bool TWPartitionManager::Prepare_All_Super_Volumes() {
  }
  
  std::string TWPartitionManager::Get_Super_Partition() {
@@ -1736,10 +1890,20 @@ index b6d2a860bc48dae2576c94820a7c57e05c8da477..9ab530b0fd4372e03c6f29d6dca1e0d1
  }
  
 diff --git a/partitions.hpp b/partitions.hpp
-index ea1f80b03d9a38598dd64a243a55ef29673e302e..f97748d5fd6fbaea39d52efdd5711502dd767432 100644
+index ea1f80b03d9a38598dd64a243a55ef29673e302e..689a49d4f9513bfbb445696b21f0dc916ef1952a 100644
 --- a/partitions.hpp
 +++ b/partitions.hpp
-@@ -405,7 +405,7 @@ public:
+@@ -229,6 +229,9 @@ private:
+ 	bool Wipe_EXFAT();                                                        // Formats as EXFAT
+ 	bool Wipe_MTD();                                                          // Formats as yaffs2 for MTD memory types
+ 	bool Wipe_RMRF();                                                         // Uses rm -rf to wipe
++#ifdef OF_TB371FC_A17_METADATA_MOUNT
++	bool FormatRawUserdata();
++#endif
+ 	bool Wipe_F2FS();                                                         // Uses mkfs_f2fs to wipe
+ 	bool Wipe_NTFS();                                                         // Uses mkntfs to wipe
+ 	bool Wipe_Data_Without_Wiping_Media();                                    // Uses rm -rf to wipe but does not wipe /data/media
+@@ -405,7 +408,7 @@ public:
  	void Get_Partition_List(string ListType, std::vector<PartitionList> *Partition_List);
  	int Fstab_Processed();                                                    // Indicates if the fstab has been processed or not
  	void Output_Storage_Fstab();                                              // Creates a /cache/recovery/storage.fstab file with a list of all potential storage locations for app use
@@ -1748,7 +1912,7 @@ index ea1f80b03d9a38598dd64a243a55ef29673e302e..f97748d5fd6fbaea39d52efdd5711502
  	void Add_All_MTP_Storage();                                               // Adds all storage objects for MTP
  	bool Disable_MTP();                                                       // Disables MTP
  	bool Add_MTP_Storage(string Mount_Point);                                 // Adds or removes an MTP Storage partition
-@@ -460,7 +460,7 @@ private:
+@@ -460,7 +463,7 @@ private:
  	bool Add_Remove_MTP_Storage(TWPartition* Part, int message_type);         // Adds or removes an MTP Storage partition
  	TWPartition* Find_Next_Storage(string Path, bool Exclude_Data_Media);
  	int Open_Lun_File(string Partition_Path, string Lun_File);
@@ -2057,6 +2221,177 @@ index 0000000000000000000000000000000000000000..aed16fd92d3c30f33cf13b3b76756406
 +
 +endif
 +endif
+diff --git a/tb371fc17/format_checks.h b/tb371fc17/format_checks.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..51dc04f91073cee6cd571047c6f46c46cea9d448
+--- /dev/null
++++ b/tb371fc17/format_checks.h
+@@ -0,0 +1,28 @@
++#pragma once
++#include "format_transaction.h"
++#include <string>
++
++namespace tb371fc17 {
++// Fail closed on mount aliases, submounts and ambiguous records. This is also
++// used for the period after umount, when the old /dev/block/dm-N may be gone.
++inline bool NoDataMounts(std::istream& in, const DataOwner& owner) {
++    std::string line;
++    bool saw_root = false;
++    while (std::getline(in, line)) {
++        std::istringstream s(line);
++        std::string mid, par, dev, root, mp, opts, x, type, src, super;
++        Id id{};
++        if (!(s >> mid >> par >> dev >> root >> mp >> opts) || !ParseId(dev, &id)) return false;
++        while (s >> x && x != "-") {}
++        if (x != "-" || !(s >> type >> src >> super)) return false;
++        if (mp == "/") saw_root = true;
++        if (mp == "/data" || mp == "/sdcard" || mp.compare(0, 6, "/data/") == 0 ||
++            mp.compare(0, 8, "/sdcard/") == 0 || id == owner.raw || id == owner.mapping.device)
++            return false;
++    }
++    return saw_root && in.eof() && !in.bad();
++}
++inline bool IsMediaBind(const Mount& m, const DataOwner& owner) {
++    return m.id == owner.mapping.device && m.root == "/media/0" && m.type == "f2fs";
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/format_keydir.h b/tb371fc17/format_keydir.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..14a746ab9b4d4d1a94ef3fafc7debd95d13bd749
+--- /dev/null
++++ b/tb371fc17/format_keydir.h
+@@ -0,0 +1,85 @@
++#pragma once
++
++#include <dirent.h>
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <cerrno>
++#include <set>
++#include <string>
++#include <vector>
++
++namespace tb371fc17 {
++// The stock factory reset discards all of /metadata. For the single-device
++// profile accepted by MountExistingData only invalidate the on-disk wrapping
++// material belonging to userdata. Never read it, call KeyMint, or traverse a
++// path supplied by the UI. This is not a claim of hardware secure deletion.
++struct KeyFile {
++    std::string name;
++    ino_t inode;
++    bool operator==(const KeyFile& other) const {
++        return name == other.name && inode == other.inode;
++    }
++    bool operator<(const KeyFile& other) const { return name < other.name; }
++};
++struct KeyInventory {
++    dev_t dev{};
++    ino_t parent{}, key{};
++    std::set<KeyFile> files;
++    bool operator==(const KeyInventory& rhs) const {
++        return dev == rhs.dev && parent == rhs.parent && key == rhs.key && files == rhs.files;
++    }
++};
++inline bool ListKeyFiles(int fd, dev_t dev, std::set<KeyFile>* files) {
++    const int duplicate = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++    if (duplicate < 0) return false;
++    DIR* dir = fdopendir(duplicate);
++    if (!dir) { close(duplicate); return false; }
++    bool ok = true;
++    for (;;) {
++        errno = 0;
++        const auto* entry = readdir(dir);
++        if (!entry) { ok = errno == 0; break; }
++        std::string n(entry->d_name);
++        if (n == "." || n == "..") continue;
++        struct stat st{};
++        if ((n != "version" && n != "secdiscardable" && n != "encrypted_key" &&
++             n != "keymaster_key_blob" && n != "keymaster_key_blob_upgraded" && n != "stretching") ||
++            fstatat(fd, n.c_str(), &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
++            st.st_dev != dev || st.st_nlink != 1 || !files->insert({n, st.st_ino}).second) {
++            ok = false;
++            break;
++        }
++    }
++    return closedir(dir) == 0 && ok && files->count({"version",0}) &&
++           files->count({"secdiscardable",0}) && files->count({"encrypted_key",0}) &&
++           files->count({"keymaster_key_blob",0});
++}
++inline bool Inventory(int parent, int key, dev_t dev, KeyInventory* inventory) {
++    struct stat a{}, b{}, c{};
++    if (fstat(parent,&a) || fstat(key,&b) || !S_ISDIR(a.st_mode) || !S_ISDIR(b.st_mode) ||
++        a.st_dev != dev || b.st_dev != dev || a.st_ino == b.st_ino ||
++        fstatat(parent,"key",&c,AT_SYMLINK_NOFOLLOW) || !S_ISDIR(c.st_mode) ||
++        c.st_dev != dev || c.st_ino != b.st_ino) return false;
++    for (const char* n : {"in_progress", "tmp", "default"}) {
++        if (fstatat(parent,n,&c,AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT) return false;
++    }
++    *inventory = {dev, a.st_ino, b.st_ino, {}};
++    return ListKeyFiles(key,dev,&inventory->files);
++}
++inline bool InvalidateAfterFormat(int parent, int key, const KeyInventory& expected) {
++    KeyInventory current;
++    if (!Inventory(parent,key,expected.dev,&current) || !(current == expected)) return false;
++    for (const auto& f : expected.files) {
++        struct stat st{};
++        if (fstatat(key,f.name.c_str(),&st,AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
++            st.st_nlink != 1 || st.st_ino != f.inode || st.st_dev != expected.dev ||
++            unlinkat(key,f.name.c_str(),0)) return false;
++    }
++    struct stat st{};
++    return fsync(key) == 0 && fstatat(parent,"key",&st,AT_SYMLINK_NOFOLLOW) == 0 &&
++           S_ISDIR(st.st_mode) && st.st_dev == expected.dev && st.st_ino == expected.key &&
++           unlinkat(parent,"key",AT_REMOVEDIR) == 0 && fsync(parent) == 0 &&
++           fstatat(parent,"key",&st,AT_SYMLINK_NOFOLLOW) < 0 && errno == ENOENT;
++}
++}  // namespace tb371fc17
+diff --git a/tb371fc17/format_transaction.h b/tb371fc17/format_transaction.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..68062fad9988949d96ad23db24e57571ce5ae10e
+--- /dev/null
++++ b/tb371fc17/format_transaction.h
+@@ -0,0 +1,40 @@
++#pragma once
++#include "mount_transaction.h"
++
++namespace tb371fc17 {
++
++// Kept in the Recovery process only. Never reconstruct ownership from a path,
++// even if a new device has the same minor number as the last userdata mapper.
++struct DataOwner {
++    MappingIdentity mapping;
++    Id raw{}, metadata{};
++    bool Valid() const {
++        return !mapping.uuid.empty() && mapping.device.maj && raw.maj && metadata.maj &&
++               raw != metadata && raw != mapping.device && metadata != mapping.device;
++    }
++};
++
++enum class FormatResult { Rejected, RestartRequired, FormatFailed, KeyCleanupFailed, Success };
++
++// Deliberately separate from mount rollback. A failed mount owns only transient
++// resources; a format is an explicit, irreversible user action.
++template <typename Ops>
++FormatResult RunDataFormat(Ops& ops, const DataOwner& owner) {
++    if (!owner.Valid() || !ops.CheckInputs(owner) || !ops.SnapshotIdle() ||
++        !ops.CheckMounted(owner) || !ops.StopSharing()) return FormatResult::Rejected;
++    // From here on, never infer that the previous mount is still usable on error.
++    if (!ops.CheckMounted(owner) || !ops.UnbindMedia(owner) ||
++        !ops.CheckMounted(owner) || !ops.UnmountData() || !ops.Detached(owner) ||
++        !ops.CheckMapping(owner) || !ops.DeleteMapping() || !ops.Released(owner))
++        return FormatResult::RestartRequired;
++    ops.ForgetMapping();
++    if (!ops.CheckInputs(owner) || !ops.SnapshotIdle() || !ops.Released(owner) ||
++        !ops.Exclusive(owner)) return FormatResult::RestartRequired;
++    if (!ops.FormatRaw()) return FormatResult::FormatFailed;
++    // A key directory is NOT a partition. In OrangeFox Wipe_By_Path(key_dir)
++    // resolves to the entire /metadata partition, which contains unrelated data.
++    if (!ops.CheckInputs(owner) || !ops.Released(owner) || !ops.DestroyDataKey(owner))
++        return FormatResult::KeyCleanupFailed;
++    return FormatResult::Success;
++}
++}  // namespace tb371fc17
 diff --git a/tb371fc17/keystore_boot_probe.cpp b/tb371fc17/keystore_boot_probe.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..83e7358bab80a8aecf7c44c2724e43c743df4d61
@@ -2425,13 +2760,16 @@ index 0000000000000000000000000000000000000000..66b043659a0f49ea04d694ddcc28046f
 +}  // namespace tb371fc17
 diff --git a/tb371fc17/metadata_mount.cpp b/tb371fc17/metadata_mount.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..f9735d0bbd33d075243ccfbeea0ae45157bf06fb
+index 0000000000000000000000000000000000000000..c6eb749b92d858c4cfc0e9a176e9d6c6220c0e02
 --- /dev/null
 +++ b/tb371fc17/metadata_mount.cpp
-@@ -0,0 +1,520 @@
+@@ -0,0 +1,626 @@
 +#include "metadata_mount.h"
 +#include "mount_contract.h"
 +#include "mount_transaction.h"
++#include "format_checks.h"
++#include "format_keydir.h"
++#include <chrono>
 +
 +#include <dirent.h>
 +#include <errno.h>
@@ -2575,7 +2913,7 @@ index 0000000000000000000000000000000000000000..f9735d0bbd33d075243ccfbeea0ae451
 +    }
 +}
 +
-+class RecoveryMountOperations final : public MountOperations {
++class RecoveryMountOperations : public MountOperations {
 +  public:
 +    RecoveryMountOperations(const std::string& raw_device, const std::string& fs_type, Id raw)
 +        : dm_(android::dm::DeviceMapper::Instance()), raw_device_(raw_device),
@@ -2635,6 +2973,84 @@ index 0000000000000000000000000000000000000000..f9735d0bbd33d075243ccfbeea0ae451
 +
 +std::mutex mount_mutex;
 +bool residual_failure = false;
++// Successful mount ownership stays local to this process, under mount_mutex.
++DataOwner data_owner;
++
++class RecoveryFormatOperations final : public RecoveryMountOperations {
++  public:
++    RecoveryFormatOperations(const std::string& raw, const std::string& mapped,
++                             const DataOwner& owner, const FormatActions& actions)
++        : RecoveryMountOperations(raw, "f2fs", owner.raw), raw_path_(raw),
++          original_mapping_(mapped), actions_(actions) {}
++    bool SnapshotIdle() { return actions_.snapshot_idle(); }
++    bool StopSharing() { return actions_.stop_sharing(); }
++    void ForgetMapping() { actions_.forget_mapping(); }
++    bool FormatRaw() { return actions_.format_raw(); }
++    bool CheckInputs(const DataOwner& o) {
++        Id raw{}, primary{}, metadata{};
++        if (!BlockId(kRaw,&raw) || !BlockId(raw_path_,&primary) || primary != o.raw || raw != o.raw ||
++            !BlockId(kMetadata,&metadata) || metadata != o.metadata || !MatchesMetadata(metadata)) return false;
++        // Opening each component separately rejects symlinks, including parents.
++        constexpr int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
++        android::base::unique_fd meta(open("/metadata",flags));
++        if (meta.get() < 0) return false;
++        android::base::unique_fd vold(openat(meta.get(),"vold",flags));
++        if (vold.get() < 0) return false;
++        android::base::unique_fd parent(openat(vold.get(),"metadata_encryption",flags));
++        if (parent.get() < 0) return false;
++        android::base::unique_fd key(openat(parent.get(),"key",flags));
++        KeyInventory current;
++        if (key.get() < 0 || !Inventory(parent.get(),key.get(),makedev(metadata.maj,metadata.min),&current))
++            return false;
++        if (parent_.get() >= 0) return current == inventory_;
++        inventory_ = current;
++        parent_ = std::move(parent);
++        key_ = std::move(key);
++        return true;
++    }
++    bool CheckMapping(const DataOwner& o) {
++        Id primary{}, raw{}, mapped{}, by_name{};
++        std::vector<Id> slaves;
++        return SameMapping(*this,o.mapping) && BlockId(raw_path_,&primary) && primary == o.raw &&
++               BlockId(kRaw,&raw) && raw == o.raw && BlockId(original_mapping_,&mapped) &&
++               mapped == o.mapping.device && BlockId("/dev/block/mapper/userdata",&by_name) &&
++               by_name == mapped && ReadSlaves(mapped,&slaves) && slaves.size() == 1 &&
++               slaves.front() == raw && SameMapping(*this,o.mapping);
++    }
++    bool CheckMounted(const DataOwner& o) {
++        return CheckMapping(o) && VerifyData(o.mapping);
++    }
++    bool UnbindMedia(const DataOwner& o) {
++        Mount m;
++        bool present = false;
++        if (!MountEntry("/sdcard",&m,&present)) return false;
++        if (present && (!IsMediaBind(m,o) || umount("/sdcard"))) return false;
++        return MountEntry("/sdcard",&m,&present) && !present;
++    }
++    bool Detached(const DataOwner& o) {
++        std::ifstream mounts("/proc/self/mountinfo");
++        return mounts.is_open() && NoDataMounts(mounts,o);
++    }
++    bool Released(const DataOwner& o) {
++        bool present = true;
++        return MappingPresent(&present) && !present && Detached(o);
++    }
++    bool Exclusive(const DataOwner& o) {
++        android::base::unique_fd fd(open(raw_path_.c_str(),O_RDONLY|O_EXCL|O_CLOEXEC|O_NOFOLLOW));
++        struct stat st{};
++        return fd.get() >= 0 && fstat(fd.get(),&st) == 0 && S_ISBLK(st.st_mode) &&
++               AsId(st.st_rdev) == o.raw;
++    }
++    bool DestroyDataKey(const DataOwner&) {
++        return InvalidateAfterFormat(parent_.get(),key_.get(),inventory_);
++    }
++  private:
++    const std::string raw_path_, original_mapping_;
++    const FormatActions& actions_;
++    android::base::unique_fd parent_, key_;
++    KeyInventory inventory_;
++};
++
 +#ifdef TB371FC_A17_KEY_BEGIN_PROBE
 +using namespace std::chrono_literals;
 +using android::base::SetProperty;
@@ -2932,7 +3348,8 @@ index 0000000000000000000000000000000000000000..f9735d0bbd33d075243ccfbeea0ae451
 +    fstab_default.swap(fstab);
 +    RecoveryMountOperations operations(raw_device, fs_type, raw);
 +    TraceMetadataMount(MetadataMountStep::kPrepareEmptyMapping);
-+    const auto result = RunMetadataMount(operations);
++    MappingIdentity acquired;
++    const auto result = RunMetadataMount(operations, &acquired);
 +    if (result != MountResult::Success) {
 +        if (result == MountResult::ResidualFailure) {
 +            residual_failure = true;
@@ -2945,19 +3362,55 @@ index 0000000000000000000000000000000000000000..f9735d0bbd33d075243ccfbeea0ae451
 +            ? "clean start or mapping creation rejected before vold"
 +            : "mount failed; this attempt's temporary mount/DM resources cleaned");
 +    }
++    data_owner = {acquired, raw, mdev};
 +    *mapped_path = std::move(operations.mapped_path);
 +    return true;
++}
++
++bool FormatOwnedData(const std::string& raw_path, const std::string& decrypted_path,
++                     const std::string& key_directory, const FormatActions& actions) {
++    std::lock_guard<std::mutex> lock(mount_mutex);
++    if (residual_failure || !data_owner.Valid() || key_directory != kKeyDir ||
++        !actions.snapshot_idle || !actions.stop_sharing || !actions.forget_mapping || !actions.format_raw)
++        return Reject("no verified userdata owner or format context; reboot recovery");
++    RecoveryFormatOperations ops(raw_path,decrypted_path,data_owner,actions);
++    const auto result = RunDataFormat(ops, data_owner);
++    if (result == FormatResult::Rejected)
++        return Reject("format preflight rejected; no filesystem write attempted");
++    // Do not reuse old ownership, even if removal returned an ambiguous error.
++    data_owner = {};
++    residual_failure = true;
++    switch (result) {
++        case FormatResult::Success: return true;
++        case FormatResult::RestartRequired:
++            return Reject("detach or exclusive-open failed; no format started; reboot recovery");
++        case FormatResult::FormatFailed:
++            return Reject("F2FS format failed; data may have changed; metadata not erased");
++        default: return Reject("F2FS formatted but userdata key cleanup incomplete; do not boot system");
++    }
 +}
 +}  // namespace tb371fc17
 diff --git a/tb371fc17/metadata_mount.h b/tb371fc17/metadata_mount.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..ae2fdbb9a167b9c61c7d8d05b76b8cd6eea6960b
+index 0000000000000000000000000000000000000000..e70c0c43282a628f854b5199329cd69109945bfb
 --- /dev/null
 +++ b/tb371fc17/metadata_mount.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,26 @@
 +#pragma once
 +#include <string>
++#include <functional>
 +namespace tb371fc17 {
++// The caller retains GUI / MTP and formatter responsibilities. The adapter owns
++// the identity checks and serializes this operation with MountExistingData.
++struct FormatActions {
++    std::function<bool()> snapshot_idle;
++    std::function<bool()> stop_sharing;
++    std::function<void()> forget_mapping;
++    std::function<bool()> format_raw;
++};
++bool FormatOwnedData(const std::string& raw_path, const std::string& decrypted_path,
++                     const std::string& key_directory, const FormatActions& actions);
++
 +#ifdef TB371FC_A17_KEY_BEGIN_PROBE
 +int RunMetadataKeyBeginProbe();
 +#endif
@@ -3060,10 +3513,10 @@ index 0000000000000000000000000000000000000000..1fecd27082f118e4e018015256a64e46
 +}  // namespace tb371fc17
 diff --git a/tb371fc17/mount_transaction.h b/tb371fc17/mount_transaction.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ea0a59645bc2089fff6135f35437ac0e3023c5a
+index 0000000000000000000000000000000000000000..774218d6db30efb0c2e90236340a119bd8ecedc4
 --- /dev/null
 +++ b/tb371fc17/mount_transaction.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,72 @@
 +#pragma once
 +#include "mount_contract.h"
 +
@@ -3116,7 +3569,8 @@ index 0000000000000000000000000000000000000000..4ea0a59645bc2089fff6135f35437ac0
 +           ops.DataPresent(&mounted) && !mounted;
 +}
 +
-+inline MountResult RunMetadataMount(MountOperations& ops) {
++inline MountResult RunMetadataMount(MountOperations& ops, MappingIdentity* acquired = nullptr) {
++    if (acquired) *acquired = {};
 +    bool present = false;
 +    // Successful enumeration distinguishes absence from an ioctl error. Reject
 +    // every existing device, including a suspended mapping owned by another path.
@@ -3127,8 +3581,10 @@ index 0000000000000000000000000000000000000000..4ea0a59645bc2089fff6135f35437ac0
 +    if (!ops.Identity(&owned) || owned.uuid.empty())
 +        return MountResult::ResidualFailure;
 +    const bool vold_ok = ops.InvokeVold();
-+    if (vold_ok && SameMapping(ops, owned) && ops.VerifyData(owned))
++    if (vold_ok && SameMapping(ops, owned) && ops.VerifyData(owned)) {
++        if (acquired) *acquired = owned;
 +        return MountResult::Success;
++    }
 +    return CleanupMount(ops, owned) ? MountResult::CleanFailure
 +                                    : MountResult::ResidualFailure;
 +}

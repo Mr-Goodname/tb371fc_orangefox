@@ -94,3 +94,20 @@ index 60a99c2ed5dbc10c476f150e6a13ef58ee45f1a9..ba649a84257e44094943ef0a4ffe66ca
  .KATI_READONLY := $(_build_broken_var_names)
  
  # Returns true if it is a low memory device, otherwise it returns false.
+diff --git a/core/sysprop.mk b/core/sysprop.mk
+index d38965d128c3774a01a599fbb3cd4eb0329f56c9..bdff690d9449fb973324c6774d7789c7240a433d 100644
+--- a/core/sysprop.mk
++++ b/core/sysprop.mk
+@@ -216,6 +216,12 @@ $(eval $(call build-properties,\
+     $(empty),\
+     $(empty)))
+ 
++# Recovery concatenates this Make-generated file with Soong properties.
++# Rebuild it when switching build numbers in the same product output tree.
++ifeq ($(TARGET_PRODUCT):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT),twrp_TB371FC:37:user)
++$(INSTALLED_VENDOR_BUILD_PROP_TARGET): $(BUILD_NUMBER_FILE) $(BUILD_UUID_FILE) $(BUILD_DATETIME_FILE)
++endif
++
+ $(eval $(call declare-1p-target,$(INSTALLED_VENDOR_BUILD_PROP_TARGET)))
+ 
+ # -----------------------------------------------------------------

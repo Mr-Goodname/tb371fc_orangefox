@@ -1,33 +1,60 @@
-# OrangeFox Recovery for Lenovo TB371FC
+# OrangeFox R12.0 · TB371FC · Android 17 · 0075
 
-联想小新 Pad Pro 12.7（2023 骁龙版，`TB371FC` / `spinel`）的非官方 OrangeFox R12.0 移植。0073 基于 Android 17（SDK 37），构建目标为 `twrp_TB371FC cp2a user`。
+联想小新 Pad Pro 12.7（2023 骁龙版，`TB371FC` / `spinel`）的非官方 Recovery。仅针对这一机型，**不是 HyperOS 系统包**。
 
-在 TB371FC A 槽实机确认启动、ADB、MTP 及当前 HyperOS 的用户 0 数据解锁。原生 Novatek 双击唤醒在 Recovery 启动时启用，双击亮屏仍需手动验收。USB 功能在连接后未首次完成枚举时会尝试一次软重连。
+[下载 v0075 镜像和校验文件](https://github.com/Mr-Goodname/tb371fc_orangefox/releases/tag/v0075) · [更新说明](RELEASE-0075.md) · [镜像校验报告](host-validation-0075.json) · [上一个发布版 v0073](https://github.com/Mr-Goodname/tb371fc_orangefox/releases/tag/v0073)
 
-## 源码与构建
+## 0075 修复了什么
 
-`manifest.xml` 固定 419 个上游仓库的提交，`patches/` 保存构建 0073 时对其中 23 个项目的改动。`source-lock.json` 记录每份补丁的 SHA‑256 和涉及的源码文件。补丁保留原有版权声明与各上游项目的许可证。OrangeFox 的 GPLv3 及版权说明见 [OrangeFox NOTICE](licenses/OrangeFox-NOTICE)。
+0073 在解密后执行 **Format Data** 时，文件系统虽然已卸载，内核中的 `userdata` 映射却可能仍在占用原始分区。此时 F2FS 工具会拒绝独占打开设备，显示 `Error: In use by the system!`。
 
-在 x86‑64 Linux 上准备 Android 构建依赖、Git、Android `repo` 工具和 Python 3.10+。任选空目录作为源码目录并运行以下命令。完整 AOSP 检出需要充足磁盘空间，Soong 分析也需要较多内存。
+0075 记住本次挂载创建的映射身份。用户明确选择格式化后，Recovery 核对快照状态、设备号、UUID 和底层分区，停止相应的存储共享，正常卸载并通过 libdm 释放已核验的映射。确认原设备可独占访问后，才运行原生 F2FS 工具。成功后仅清理核验过的 userdata 加密目录，不将子目录作为整个 Metadata 分区擦除。任何阶段失败都不报告成功。
 
-```bash
-# 从一个空目录执行
-repo init --no-clone-bundle --no-tags \
-  -u https://github.com/Mr-Goodname/tb371fc_orangefox.git \
-  -b main -m manifest.xml
-repo sync -c --no-clone-bundle --no-tags -j4
-python3 .repo/manifests/apply-patches.py "$PWD"
-bash .repo/manifests/build-recovery.sh "$PWD"
+构建时固定高通解密启动脚本的输入，补齐 vendor 属性对构建编号、UUID 和日期的依赖，避免增量构建混入上次的设置。与 0073 逐项对比，4,127 个 ramdisk 条目中只有 `system/bin/recovery` 与两份构建信息 `prop.default`、`system/etc/fox.cfg` 内容不同。内核、DTB、DTBO、启动脚本、加密库及 SELinux 策略不变。**与 0073 一样，全局 Enforcing，保留 8 个单独的 permissive 域**，具体清单见校验报告。
+
+## 实测范围及风险
+
+- 在已解锁的 TB371FC A 槽实测启动、ADB、Windows MTP 文件读回及格式化前的用户 0 解密。三份已知样本与操作前哈希一致。
+- 设备使用者随后确认：触控正常，手动执行 Format Data 没有报错，之后能正常进入 Android。此项为实机反馈，没有把它外推为所有 ROM、OTA 或完整卡刷流程的兼容性保证。
+- **Format Data 会清空内部存储。** 刷入 Recovery 本身不要求格式化。操作前请把重要数据备份到设备以外；刷回旧版 Recovery 不能找回被擦除的数据。只验证了 `recovery_a`，勿将本文件写入 `boot`、`vendor_boot` 或 `super`。
+
+## 下载校验
+
+文件：`OrangeFox-TB371FC-Android17-recovery-0075.img`，88,645,632 字节。
+
+```text
+74ffacdbf5621e998ba2fd9bcde3eb2da643b471a080e6421d0ffd3466f4c02e
 ```
 
-初次同步需要上游仓库仍提供锁定的 Git 对象。项目使用上游 TB371FC 设备树预编译输入，`build-inputs.json` 固定内核、DTB、DTBO 和打包用高通组件的摘要。构建脚本会校验这些输入。构建目标输出 `out/target/product/TB371FC/recovery.img`。这个配置沿用 A16 的八个 SELinux permissive 域，其他域仍按 Recovery 策略运行。生成的镜像含构建时间，重新构建后的 SHA‑256 可能不同。
+在下载目录执行 `sha256sum -c OrangeFox-TB371FC-Android17-recovery-0075.img.sha256`，或用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 比对上方摘要。GitHub 自动提供的 Source code 压缩包不是刷机镜像。
 
-## 0073 实机镜像记录
+## 从源码构建
 
-- 文件名 `OrangeFox-TB371FC-Android17-recovery-0073.img`
-- 大小 88,641,536 字节
-- SHA‑256 `c094d92ffe41b9376ab434563501a393f98de10f01d2db260f4e95b8d75118ab`
+使用具备 Android 构建依赖、Git、`repo` 和 Python 3.10+ 的 x86-64 Linux 环境，在空目录中执行。`manifest.xml` 固定 419 个项目，`source-lock.json` 记录 23 个项目的累计源码补丁和摘要，不能把它们重复叠加到旧版补丁之上。`build-inputs.json` 中的 `image` 是用于对照的 **0073**；同一文件还固定了联想 `4.19.157-perf+` 内核、DTB、DTBO 和高通组件等构建输入。
 
-0073 使用固定设备树提交中附带的联想 `4.19.157-perf+` 预编译内核、DTB、DTBO 和高通专有组件。`build-inputs.json` 记录这些二进制输入的来源路径和 SHA‑256。可从 [0073 Release](https://github.com/Mr-Goodname/tb371fc_orangefox/releases/tag/v0073) 下载实机验证过的镜像和校验文件。
+```bash
+repo init --no-clone-bundle -u https://github.com/Mr-Goodname/tb371fc_orangefox.git \
+  -b refs/tags/v0075 -m manifest.xml
+repo sync -c --no-clone-bundle --no-tags -j4
+PKG="$PWD/.repo/manifests"
+python3 -B "$PKG/apply-patches.py" "$PWD"
+python3 -B "$PKG/tests/test-build-inputs.py" "$PWD"
+CXX=g++ bash "$PKG/tests/run-host.sh" bootable/recovery
+CXX=clang++ bash "$PKG/tests/run-host.sh" bootable/recovery
+BUILD_NUMBER=0075 BUILD_USERNAME=tb371fc TB371FC_BUILD_JOBS=4 \
+  GOMEMLIMIT=11GiB GOGC=70 bash "$PKG/build-recovery.sh" "$PWD"
+python3 -B "$PKG/tests/test-rc-inputs.py" "$PWD" --tb371fc-source-inventory
+```
 
-刷写目标为已解锁 TB371FC 当前 A 槽的 `recovery_a`。确认设备型号、槽位和镜像摘要后再执行。保留原 Recovery 的恢复路径。跨 ROM 或 OTA 的解密兼容性未经过普遍验证。
+目标为 `twrp_TB371FC cp2a user`，Android 17 / SDK 37。产物为 `out/target/product/TB371FC/recovery.img`。首次同步需要上游仍可提供锁定的 Git 对象。不同的构建时间和主机信息会影响重建镜像的哈希；以下是对发布基线的严格对照，出现差异需复核原因。
+
+```bash
+# 将 v0073 发布的原始镜像放在 $HOME/Downloads 下
+BASE="$HOME/Downloads/OrangeFox-TB371FC-Android17-recovery-0073.img"
+python3 -B "$PKG/tests/verify-image.py" "$BASE" --baseline
+python3 -B "$PKG/tests/test-image-guards.py" "$(dirname "$BASE")"
+python3 -B "$PKG/tests/verify-image.py" out/target/product/TB371FC/recovery.img \
+  --control "$BASE" --out out
+```
+
+主机测试使用模拟映射和临时目录，不会格式化设备。镜像报告的 `PASS_OFFLINE_ONLY` 仅指主机校验结果，实机反馈单独列在上文。各补丁保留上游版权及许可证；参见 [OrangeFox NOTICE](licenses/OrangeFox-NOTICE)。

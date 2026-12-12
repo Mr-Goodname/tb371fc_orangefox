@@ -15,6 +15,26 @@ for item in lock['device_tree_binary_inputs']:
     path = Path(item['file'])
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
         raise SystemExit(f'Unexpected device input: {path}')
+# Soong's legacy Make registration is source-tree metadata, not a runtime
+# permission. Accept exactly this product entry and the pinned empty placeholder.
+entries = {
+    'bootable/recovery/Android.mk': '2d22c64f33e54dd8611a56b5dd5e7b9a32d02495a0ec220a22efa3cdd2ab1a71',
+    'external/magisk-prebuilt/Android.mk': hashlib.sha256(b'').hexdigest(),
+}
+for name, digest in entries.items():
+    path = Path(name)
+    if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise SystemExit(f'Unreviewed Make entry: {name}')
+registry = Path('vendor/google/build/androidmk/allowlist.txt')
+if any(p.is_symlink() for p in [registry, *registry.parents]):
+    raise SystemExit('Refusing to follow a linked Make registry path')
+expected = ''.join(f'{name}\n' for name in entries)
+if not registry.exists():
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    with registry.open('x', encoding='utf-8') as f:
+        f.write(expected)
+elif registry.read_text(encoding='utf-8') != expected:
+    raise SystemExit('Unexpected pre-existing Make registry; use a dedicated source tree')
 PY
 
 unset TB371FC_A17_USB_TRACE TB371FC_A17_KEY_BEGIN_PROBE TB371FC_A17_ROM_PROFILE_PROBE
