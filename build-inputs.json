@@ -92,6 +92,14 @@
     {
       "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/libtime_genoff.so",
       "sha256": "75e7636036249f4013d647a97de6ecb4aadadf09f59bb20b9f510fbeab6d8be3"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/system/bin/android.hardware.gatekeeper@1.0-service-qti",
+      "sha256": "2f819a9dfeb42dde1e4dfabfbed149c9e4372490c038491fc4487f993d8d8f3f"
+    },
+    {
+      "file": "device/lenovo/TB371FC/recovery/root/vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so",
+      "sha256": "b2e9921a3eb91eff7edc7211816a71fd6863bf68d7e5a89a68e533047bc54711"
     }
   ]
 }

@@ -77,7 +77,7 @@
       "project": "build/make",
       "upstream_revision": "de3782842990ad1e98124496e0aa53348afaf031",
       "patch": "patches/build__make.patch",
-      "sha256": "3fd6fc0cb15fc3bfc26b85b8238cc808443bec3cb972a924911ca0de9dd7ca08",
+      "sha256": "fe969407c833646485ea7ad4a28cad435db5fe05ce6459fe68e2ac181afc0171",
       "files": [
         "core/Makefile",
         "core/config.mk",
@@ -97,7 +97,7 @@
       "project": "device/lenovo/TB371FC",
       "upstream_revision": "95509ad62b84f1ad0336e904cbce9378fd00c017",
       "patch": "patches/device__lenovo__TB371FC.patch",
-      "sha256": "31381f26a407320b9572bcffca41d8e336efae52c72e7b5d7bcdbf4d129037de",
+      "sha256": "02c740eaec18d3ad6d187f3aa4ee99f9e38a1b7cfdb27f1d3b536773f79f5601",
       "files": [
         "Android.mk",
         "BoardConfig.mk",

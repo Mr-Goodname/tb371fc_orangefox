@@ -34,3 +34,24 @@ for label,settings in [('empty',[]),('missing',domains[1:]),('additional',domain
     reject(label+' domain set','domain set differs',v['check_domains'],settings)
 reject('stale vendor build UUID','unexpected 0075 UUID',v['normalized'],b'ro.vendor.build.uuid=old','0075')
 print('PASS: baseline pin, policy domain set, old images, version guard')
+
+# Check the separate 0076 path with the two published control inputs and
+# a local 0076 build, when present. Never edit an image or a device file.
+reject('stale 0076 UUID','unexpected 0076 UUID',v['normalized'],b'ro.vendor.build.uuid=old','0076')
+control=artifacts/lock['image']['filename'].replace('0073.img','0075.img')
+candidate=artifacts/lock['image']['filename'].replace('0073.img','0076.img')
+if control.is_file() and candidate.is_file():
+    prev,pi=v['read_image'](control,lock)
+    files,info=v['read_image'](candidate,lock,candidate_76=True)
+    def check_76(items,inputs=lock):
+        v['compare_76'](prev,pi,items,info,inputs)
+    check_76(files)
+    reject('missing Gatekeeper service','inventory',check_76,
+           {n:item for n,item in files.items() if n!=v['GK_SERVICE']})
+    manifest=v['VINTF']
+    reject('missing HIDL instance','VINTF',check_76,{**files,manifest:prev[manifest]})
+    reject('unlocked vendor input','Gatekeeper input',check_76,files,dict(lock,device_tree_binary_inputs=[]))
+    reject('stale ADB settings','non-build settings',check_76,
+           {**files,'prop.default':(files['prop.default'][0],files['prop.default'][1].replace(
+               b'ro.debuggable=1',b'ro.debuggable=0'),*files['prop.default'][2:])})
+    print('PASS: 0076 Gatekeeper inventory, manifest, input lock, Recovery ADB properties')

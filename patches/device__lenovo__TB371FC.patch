@@ -130,10 +130,10 @@ index 11972fff796da2f80bb7f5f37fa8f2acec41c215..b89228b05081ef94fa100fd31acf6024
  TW_EXCLUDE_APEX := true
  TW_EXCLUDE_DEFAULT_USB_INIT := true
 diff --git a/device.mk b/device.mk
-index ee9dd0786e1752151d2de765cd3627517fb29c0f..2a4473d150992949e188ef32afaa52d3745a7f8b 100644
+index ee9dd0786e1752151d2de765cd3627517fb29c0f..4b33dd92a29e3d659b101f5efb7b99a05feed203 100644
 --- a/device.mk
 +++ b/device.mk
-@@ -10,10 +10,54 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
+@@ -10,10 +10,56 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
  $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
  
  # Installs gsi keys into ramdisk, to boot a GSI with verified boot.
@@ -157,6 +157,8 @@ index ee9dd0786e1752151d2de765cd3627517fb29c0f..2a4473d150992949e188ef32afaa52d3
 +    $(LOCAL_PATH)/recovery/root/vendor/etc/gpfspath_oem_config.xml:$(TARGET_COPY_OUT_RECOVERY)/root/vendor/etc/gpfspath_oem_config.xml
 +PRODUCT_PACKAGES += \
 +    tb371fc_a17_qseecomd \
++    tb371fc_a17_android.hardware.gatekeeper@1.0-service-qti \
++    tb371fc_a17_android.hardware.gatekeeper@1.0-impl-qti \
 +    tb371fc_a17_android.hardware.keymaster@4.1-service-qti \
 +    tb371fc_a17_libQSEEComAPI \
 +    tb371fc_a17_libStDrvInt \
@@ -206,10 +208,10 @@ index 03e2b490a8afa30c643744fc4b4802ce74bab017..892bb8cc3e9dc746673bfcda88666f88
 +/dev/block/bootdevice/by-name/misc                      /misc                  emmc    defaults                                             defaults
 diff --git a/recovery/qti-a17/Android.mk b/recovery/qti-a17/Android.mk
 new file mode 100644
-index 0000000000000000000000000000000000000000..e4851f3021c2ccf72b0da3ddc79c850f59159889
+index 0000000000000000000000000000000000000000..eafb0512bfb6ae3563bc5d907ce601a14f51ec5d
 --- /dev/null
 +++ b/recovery/qti-a17/Android.mk
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,344 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# TB371FC fixed device-tree inputs; never rewrite the compiled vendor ELF files.
 +LOCAL_PATH := $(call my-dir)
@@ -244,6 +246,39 @@ index 0000000000000000000000000000000000000000..e4851f3021c2ccf72b0da3ddc79c850f
 +LOCAL_STRIP_MODULE := false
 +LOCAL_CHECK_ELF_FILES := true
 +LOCAL_SHARED_LIBRARIES := liblog libcutils libbase libutils libhardware libhidlbase android.hardware.keymaster@4.0 android.hardware.keymaster@4.1 tb371fc_a17_libqtikeymaster4 libcrypto libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++# Gatekeeper service and its dynamically loaded hardware implementation.
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_android.hardware.gatekeeper@1.0-service-qti
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := EXECUTABLES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := android.hardware.gatekeeper@1.0-service-qti
++LOCAL_MODULE_SUFFIX :=
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/bin
++LOCAL_SRC_FILES := ../root/system/bin/android.hardware.gatekeeper@1.0-service-qti
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := android.hardware.gatekeeper@1.0 libhardware libhidlbase libutils liblog libc++
++LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
++LOCAL_LICENSE_CONDITIONS := proprietary
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := tb371fc_a17_android.hardware.gatekeeper@1.0-impl-qti
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MULTILIB := 64
++LOCAL_MODULE_STEM := android.hardware.gatekeeper@1.0-impl-qti
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/vendor/lib64/hw
++LOCAL_SRC_FILES := ../root/vendor/lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so
++LOCAL_STRIP_MODULE := false
++LOCAL_CHECK_ELF_FILES := true
++LOCAL_SHARED_LIBRARIES := android.hardware.gatekeeper@1.0 libhidlbase libutils liblog libcutils tb371fc_a17_libkeymasterdeviceutils tb371fc_a17_libqcbor libc++
 +LOCAL_LICENSE_KINDS := SPDX-license-identifier-LicenseRef-Android-Proprietary
 +LOCAL_LICENSE_CONDITIONS := proprietary
 +include $(BUILD_PREBUILT)
@@ -523,16 +558,21 @@ index 0000000000000000000000000000000000000000..e4851f3021c2ccf72b0da3ddc79c850f
 +endif
 diff --git a/recovery/qti-a17/vendor-manifest.xml b/recovery/qti-a17/vendor-manifest.xml
 new file mode 100644
-index 0000000000000000000000000000000000000000..43eade9137680724ed18576846154eba1eac099f
+index 0000000000000000000000000000000000000000..b4c4c90cf2a738b7ece191c1d2970e1fd69e1508
 --- /dev/null
 +++ b/recovery/qti-a17/vendor-manifest.xml
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,13 @@
 +<manifest version="2.0" type="device" target-level="5">
 +    <!-- Existing TB371FC vendor HAL instance, not a new API or software replacement. -->
 +    <hal format="hidl">
 +        <name>android.hardware.keymaster</name>
 +        <transport>hwbinder</transport>
 +        <fqname>@4.1::IKeymasterDevice/default</fqname>
++    </hal>
++    <hal format="hidl">
++        <name>android.hardware.gatekeeper</name>
++        <transport>hwbinder</transport>
++        <fqname>@1.0::IGatekeeper/default</fqname>
 +    </hal>
 +</manifest>
 diff --git a/recovery/root/init.recovery.qcom.rc b/recovery/root/init.recovery.qcom.rc

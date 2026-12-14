@@ -1,5 +1,5 @@
 diff --git a/core/Makefile b/core/Makefile
-index 89977be1e9a2dcdfa19e338602fca44ce89e25aa..0648e3df91562abeb33c64b52ba904daad291cb5 100644
+index 89977be1e9a2dcdfa19e338602fca44ce89e25aa..c1e6597f477769f38da83e9b2834dd868dc21056 100644
 --- a/core/Makefile
 +++ b/core/Makefile
 @@ -2646,6 +2646,21 @@ endif
@@ -24,7 +24,19 @@ index 89977be1e9a2dcdfa19e338602fca44ce89e25aa..0648e3df91562abeb33c64b52ba904da
  $(INSTALLED_RECOVERY_BUILD_PROP_TARGET): PRIVATE_RECOVERY_UI_PROPERTIES := \
      TARGET_RECOVERY_UI_ANIMATION_FPS:animation_fps \
      TARGET_RECOVERY_UI_MARGIN_HEIGHT:margin_height \
-@@ -2693,6 +2708,11 @@ $(INSTALLED_RECOVERY_BUILD_PROP_TARGET): \
+@@ -2687,12 +2702,23 @@ $(INSTALLED_RECOVERY_BUILD_PROP_TARGET): \
+ 	@echo "Target recovery buildinfo: $@"
+ 	$(hide) mkdir -p $(dir $@)
+ 	$(hide) rm -f $@
++ifeq ($(TARGET_PRODUCT):$(PLATFORM_SDK_VERSION):$(TARGET_BUILD_VARIANT):$(BOARD_USES_RECOVERY_AS_BOOT),twrp_TB371FC:37:user:false)
++	# Match the dedicated TB371FC TWRP rescue ramdisk. Keep the installed
++	# Android properties, adbd source and fastbootd implementation unchanged.
++	$(hide) sed -e 's/^ro[.]secure=1$$/ro.secure=0/' -e 's/^ro[.]debuggable=0$$/ro.debuggable=1/' $(INSTALLED_BUILD_PROP_TARGET) >> $@
++else
+ 	$(hide) cat $(INSTALLED_BUILD_PROP_TARGET) >> $@
++endif
+ 	$(hide) cat $(INSTALLED_VENDOR_BUILD_PROP_TARGET) >> $@
+ 	$(hide) cat $(INSTALLED_ODM_BUILD_PROP_TARGET) >> $@
  	$(hide) cat $(INSTALLED_PRODUCT_BUILD_PROP_TARGET) >> $@
  	$(hide) cat $(INSTALLED_SYSTEM_EXT_BUILD_PROP_TARGET) >> $@
  	$(call append-recovery-ui-properties,$(PRIVATE_RECOVERY_UI_PROPERTIES),$@)
@@ -36,7 +48,7 @@ index 89977be1e9a2dcdfa19e338602fca44ce89e25aa..0648e3df91562abeb33c64b52ba904da
  
  $(call declare-1p-target,$(INSTALLED_RECOVERY_BUILD_PROP_TARGET),build)
  $(call declare-license-deps,$(INSTALLED_RECOVERY_BUILD_PROP_TARGET),\
-@@ -2754,7 +2774,7 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
+@@ -2754,7 +2780,7 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
  	    $(INSTALLED_RECOVERY_BUILD_PROP_TARGET) \
  	    $(INSTALLED_RECOVERY_RAMDISK_BUILD_PROP_TARGET) \
  	    $(recovery_resource_deps) \
@@ -45,7 +57,7 @@ index 89977be1e9a2dcdfa19e338602fca44ce89e25aa..0648e3df91562abeb33c64b52ba904da
  	# Making recovery image
  	mkdir -p $(TARGET_RECOVERY_OUT)
  	mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/sdcard $(TARGET_RECOVERY_ROOT_OUT)/tmp
-@@ -2787,11 +2807,33 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
+@@ -2787,11 +2813,33 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
  $(recovery_ramdisk): $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP)
  	$(MKBOOTFS) -d $(TARGET_OUT) $(TARGET_RECOVERY_ROOT_OUT) | $(COMPRESSION_COMMAND) > $(recovery_ramdisk)
  
